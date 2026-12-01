@@ -58,6 +58,7 @@ class CaloraAvatar extends StatelessWidget {
                     avatarUrl!.trim(),
                     width: size,
                     height: size,
+                    cacheWidth: (size * 2.5).round(),
                     fit: BoxFit.cover,
                     loadingBuilder: (context, child, loadingProgress) {
                       if (loadingProgress == null) return child;

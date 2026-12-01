@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../core/widgets/language_toggle_pill.dart';
 import 'providers/auth_provider.dart';
 
@@ -350,7 +351,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
       ),
       child: Scaffold(
-        resizeToAvoidBottomInset: true,
+        resizeToAvoidBottomInset: false,
         backgroundColor: isDark ? AppColors.darkBg : Colors.white,
         body: Stack(
           children: [
@@ -406,17 +407,24 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         ),
                       ],
                     ),
-                    padding: EdgeInsets.fromLTRB(
+                    padding: const EdgeInsets.fromLTRB(
                       27,
                       46,
                       27,
-                      32 + MediaQuery.of(context).viewInsets.bottom,
+                      32,
                     ),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      child: _buildCurrentStep(context, isDark),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeIn,
+                          child: _buildCurrentStep(context, isDark),
+                        ),
+                        const KeyboardInsetSpacer(),
+                      ],
                     ),
                   ),
                 ],

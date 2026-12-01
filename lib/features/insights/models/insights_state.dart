@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/ai_insights_service.dart';
 import '../../../models/ai_insight_report.dart';
 
 enum InsightsPeriod { week, month }
@@ -98,6 +99,7 @@ class InsightsState {
     this.aiReport,
     this.isLoadingAiReport = false,
     this.aiReportError,
+    this.aiReportErrorType = AiInsightErrorType.none,
   });
 
   final InsightsPeriod period;
@@ -115,6 +117,7 @@ class InsightsState {
   final AiInsightReport? aiReport;
   final bool isLoadingAiReport;
   final String? aiReportError;
+  final AiInsightErrorType aiReportErrorType;
 
   double get calorieDifference => averageCalories - targetCalories;
   bool get isBelowTarget => calorieDifference < -25;
@@ -141,6 +144,7 @@ class InsightsState {
     AiInsightReport? aiReport,
     bool? isLoadingAiReport,
     String? aiReportError,
+    AiInsightErrorType? aiReportErrorType,
   }) {
     return InsightsState(
       period: period ?? this.period,
@@ -157,7 +161,8 @@ class InsightsState {
       isDemoMode: isDemoMode ?? this.isDemoMode,
       aiReport: aiReport ?? this.aiReport,
       isLoadingAiReport: isLoadingAiReport ?? this.isLoadingAiReport,
-      aiReportError: aiReportError ?? this.aiReportError,
+      aiReportError: aiReportError,
+      aiReportErrorType: aiReportErrorType ?? this.aiReportErrorType,
     );
   }
 }

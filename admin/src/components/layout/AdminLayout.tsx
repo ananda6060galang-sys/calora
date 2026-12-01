@@ -36,10 +36,10 @@ export const AdminLayout: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-[#F8FAF6] dark:bg-[#0C120E]">
+      <div className="h-screen w-screen flex items-center justify-center bg-[#FAFAF8] dark:bg-[#0F1410]">
         <div className="flex flex-col items-center space-y-3">
           <div className="w-10 h-10 rounded-full border-2 border-[#B8FF3B] border-t-transparent animate-spin" />
-          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">Loading Calora Console...</p>
+          <p className="text-xs font-semibold text-stone-600 dark:text-stone-400">Loading Calora Console...</p>
         </div>
       </div>
     );
@@ -55,17 +55,17 @@ export const AdminLayout: React.FC = () => {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F4F6F2] dark:bg-[#0B120C] text-[#111111] dark:text-[#F3F5EF] font-sans antialiased selection:bg-[#B8FF3B] selection:text-[#0C2417] transition-colors duration-200 p-0 md:p-3 lg:p-3.5 gap-0 md:gap-4 relative">
-      {/* ── LEFT: REFINED CALORA FLOATING SIDEBAR (LOCKED) ── */}
+    <div className="h-screen w-screen overflow-hidden flex bg-[#0B1B10] dark:bg-[#071009] text-[#111813] dark:text-[#F3F5EF] font-sans antialiased selection:bg-[#B8FF3B] selection:text-[#0C2417] transition-colors duration-200 p-0 md:py-3 md:pr-3 gap-0 relative">
+      {/* ── LEFT: CALORA OBSIDIAN EMERALD SIDEBAR RAIL ── */}
       <AdminSidebar
         onOpenFoodModal={handleOpenFoodModal}
         isMobileOpen={isMobileNavOpen}
         onCloseMobile={() => setIsMobileNavOpen(false)}
       />
 
-      {/* ── RIGHT: FLAT WARM OFF-WHITE CONTENT AREA (32px Page Padding, Max 1440px) ── */}
-      <main className="flex-1 h-full overflow-y-auto min-w-0 flex flex-col p-6 sm:p-8 custom-scrollbar bg-transparent">
-        <div className="w-full max-w-[1440px] mx-auto pb-12">
+      {/* ── RIGHT: CALM CALORA LIGHT PAPER SHEET ── */}
+      <main className="flex-1 h-full overflow-y-auto min-w-0 flex flex-col p-6 sm:p-8 custom-scrollbar bg-[#F8FAF7] dark:bg-[#0F1410] md:rounded-[22px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] border border-black/[0.04] dark:border-[#1E2A20]">
+        <div className="w-full max-w-[1440px] mx-auto pb-10">
           <Outlet
             context={{
               handleOpenRequestModal,

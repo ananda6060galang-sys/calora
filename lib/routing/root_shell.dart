@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
@@ -49,6 +51,7 @@ class _RootShellState extends State<RootShell> {
     ];
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: AnimatedIndexedStack(
         index: _index,
         children: _tabs,
@@ -78,25 +81,36 @@ class AnimatedIndexedStack extends StatefulWidget {
   State<AnimatedIndexedStack> createState() => _AnimatedIndexedStackState();
 }
 
-class _AnimatedIndexedStackState extends State<AnimatedIndexedStack>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _fadeAnimation;
+class _AnimatedIndexedStackState extends State<AnimatedIndexedStack> {
+  late final List<bool> _activated;
+  final List<Timer> _warmupTimers = [];
   late int _currentIndex;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.index;
-    _controller = AnimationController(
-      vsync: this,
-      duration: widget.duration,
+    _activated = List<bool>.generate(
+      widget.children.length,
+      (i) => i == widget.index,
     );
-    _fadeAnimation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    _controller.value = 1.0;
+
+    // Pre-warm inactive tabs sequentially after the initial tab paints so
+    // first-time tab taps don't inflate complex trees on the animation frame.
+    int step = 0;
+    for (int i = 0; i < widget.children.length; i++) {
+      if (i == widget.index) continue;
+      step++;
+      final tabIndex = i;
+      _warmupTimers.add(
+        Timer(Duration(milliseconds: 140 * step), () {
+          if (!mounted || _activated[tabIndex]) return;
+          setState(() {
+            _activated[tabIndex] = true;
+          });
+        }),
+      );
+    }
   }
 
   @override
@@ -104,24 +118,36 @@ class _AnimatedIndexedStackState extends State<AnimatedIndexedStack>
     super.didUpdateWidget(oldWidget);
     if (widget.index != oldWidget.index) {
       _currentIndex = widget.index;
-      _controller.forward(from: 0.15);
+      if (widget.index >= 0 && widget.index < _activated.length) {
+        _activated[widget.index] = true;
+      }
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    for (final timer in _warmupTimers) {
+      timer.cancel();
+    }
+    _warmupTimers.clear();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: IndexedStack(
-        index: _currentIndex,
-        children: widget.children,
-      ),
+    // Swap IndexedStack directly without a full-screen FadeTransition saveLayer
+    // so DraggablePillNavigation animates at full 60/120fps without GPU stalls.
+    return IndexedStack(
+      index: _currentIndex,
+      children: [
+        for (int i = 0; i < widget.children.length; i++)
+          _activated[i]
+              ? TickerMode(
+                  enabled: i == _currentIndex,
+                  child: RepaintBoundary(child: widget.children[i]),
+                )
+              : const SizedBox.shrink(),
+      ],
     );
   }
 }

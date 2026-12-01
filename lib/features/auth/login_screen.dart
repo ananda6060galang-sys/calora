@@ -8,6 +8,7 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../core/widgets/language_toggle_pill.dart';
 import '../../routing/root_shell.dart';
 import '../dashboard/providers/profile_provider.dart';
@@ -317,7 +318,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
       ),
       child: Scaffold(
-        resizeToAvoidBottomInset: true,
+        resizeToAvoidBottomInset: false,
 
         backgroundColor: isDark ? AppColors.darkBg : Colors.white,
 
@@ -389,7 +390,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       27,
                       46,
                       27,
-                      20 + MediaQuery.of(context).viewInsets.bottom,
+                      20,
                     ),
 
                     child: Column(
@@ -705,7 +706,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           ],
                         ),
 
-                        const SizedBox(height: 30),
+                        const KeyboardInsetSpacer(extraBottom: 30),
                       ],
                     ),
                   ),

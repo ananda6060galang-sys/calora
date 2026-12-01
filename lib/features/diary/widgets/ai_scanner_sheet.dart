@@ -9,16 +9,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/services/ai_scanner_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/input_validators.dart';
 import '../../../core/utils/meal_time_resolver.dart';
 import '../../../core/widgets/calora_time_picker_sheet.dart';
+import '../../../core/widgets/keyboard_inset_spacer.dart';
 import '../../../main.dart';
 import '../../../models/food.dart';
+import '../../../models/food_category.dart';
 import '../../../models/scan_history_item.dart';
+import '../../premium/premium_paywall_screen.dart';
+import '../../premium/providers/entitlement_provider.dart';
+import '../../premium/widgets/contextual_paywall_sheet.dart';
+import '../../premium/widgets/usage_quota_badge.dart';
 import '../food_diary_screen.dart';
 import '../providers/ai_scanner_provider.dart';
 import '../providers/diary_provider.dart';
+import '../providers/food_request_provider.dart';
 import '../providers/scan_history_provider.dart';
 import 'scan_history_screen.dart';
 
@@ -28,10 +36,20 @@ class AiScannerSheet extends ConsumerStatefulWidget {
     super.key,
     this.initialMeal,
     required this.date,
+    this.scanMode = 'food_photo',
+    this.initialBarcode,
+    this.initialFoodName,
+    this.historyFood,
+    this.historyImagePath,
   });
 
   final String? initialMeal;
   final DateTime date;
+  final String scanMode;
+  final String? initialBarcode;
+  final String? initialFoodName;
+  final Food? historyFood;
+  final String? historyImagePath;
 
   @override
   ConsumerState<AiScannerSheet> createState() => _AiScannerSheetState();
@@ -49,8 +67,12 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
   late TextEditingController _fatController;
 
   bool _isCameraMode = true;
+  bool _submitBarcodeToCatalog = true;
   int _flashIndex = 0; // 0: off, 1: torch/on, 2: auto
   double _flipAngle = 0.0;
+  Food? _historyPreviewFood;
+
+  bool get _isHistoryPreview => _historyPreviewFood != null;
 
   CameraController? _cameraController;
   List<CameraDescription> _cameras = [];
@@ -87,7 +109,17 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
       curve: Curves.easeInOut,
     );
 
-    _initCamera();
+    if (widget.historyFood != null) {
+      _historyPreviewFood = widget.historyFood;
+      _syncControllersWithFood(widget.historyFood!);
+    } else {
+      _initCamera();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(quotaProvider.notifier).refresh();
+        }
+      });
+    }
   }
 
   Future<void> _initCamera() async {
@@ -177,10 +209,19 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
         : food.fatG.toStringAsFixed(1);
   }
 
+  Future<void> _scanWithSource(ImageSource source) {
+    return ref.read(aiScannerProvider.notifier).captureAndScan(
+          source,
+          scanMode: widget.scanMode,
+          barcode: widget.initialBarcode,
+          productHint: widget.initialFoodName,
+        );
+  }
+
   Future<void> _takePicture() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) {
       // Fallback to ImagePicker if camera controller is not available
-      ref.read(aiScannerProvider.notifier).captureAndScan(ImageSource.camera);
+      _scanWithSource(ImageSource.camera);
       return;
     }
 
@@ -188,10 +229,15 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
 
     try {
       final XFile photo = await _cameraController!.takePicture();
-      await ref.read(aiScannerProvider.notifier).scanXFile(photo);
+      await ref.read(aiScannerProvider.notifier).scanXFile(
+            photo,
+            scanMode: widget.scanMode,
+            barcode: widget.initialBarcode,
+            productHint: widget.initialFoodName,
+          );
     } catch (e) {
       debugPrint('Error taking picture with camera controller: $e');
-      ref.read(aiScannerProvider.notifier).captureAndScan(ImageSource.camera);
+      _scanWithSource(ImageSource.camera);
     }
   }
 
@@ -199,10 +245,24 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
     final state = ref.read(aiScannerProvider);
     if (state.status == AiScannerStatus.analyzing) return;
 
+    final isMock = ref.read(aiScannerProvider.notifier).isMockMode;
+    final quotaState = ref.read(quotaProvider);
+    if (!isMock &&
+        !quotaState.isPremium &&
+        quotaState.scanFood.isLoaded &&
+        quotaState.scanFood.isExhausted) {
+      ContextualPaywallSheet.show(
+        context,
+        type: ContextualPaywallType.aiScannerLimit,
+        quota: quotaState.scanFood,
+      );
+      return;
+    }
+
     if (_isCameraMode) {
       _takePicture();
     } else {
-      ref.read(aiScannerProvider.notifier).captureAndScan(ImageSource.gallery);
+      _scanWithSource(ImageSource.gallery);
     }
   }
 
@@ -304,12 +364,37 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
     );
   }
 
+  String _resolveCategoryId(String categoryName) {
+    final lower = categoryName.trim().toLowerCase();
+    for (final cat in defaultFoodCategories) {
+      if (cat.name.toLowerCase() == lower) return cat.id;
+    }
+    if (lower.contains('drink') ||
+        lower.contains('beverage') ||
+        lower.contains('milk') ||
+        lower.contains('dairy')) {
+      return defaultFoodCategories
+          .firstWhere((c) => c.name == 'Drinks',
+              orElse: () => defaultFoodCategories.first)
+          .id;
+    }
+    return defaultFoodCategories
+        .firstWhere((c) => c.name == 'Snacks',
+            orElse: () => defaultFoodCategories.first)
+        .id;
+  }
+
   void _logToDiary(Food baseFood) {
-    final name = baseFood.name.isNotEmpty
+    final fallbackHint = widget.initialFoodName?.trim();
+    final controllerName = _nameController.text.trim();
+    final isGenericAiName = baseFood.name.isEmpty ||
+        baseFood.name == 'Recognized Meal' ||
+        baseFood.name == 'Packaged Food';
+    final name = !isGenericAiName
         ? baseFood.name
-        : (_nameController.text.trim().isNotEmpty
-            ? _nameController.text.trim()
-            : 'Food');
+        : (fallbackHint != null && fallbackHint.isNotEmpty
+            ? fallbackHint
+            : (controllerName.isNotEmpty ? controllerName : 'Food'));
     final portionGrams = baseFood.portionGrams ??
         double.tryParse(_portionController.text.trim()) ??
         100.0;
@@ -317,18 +402,24 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
     final protein = baseFood.proteinG;
     final carbs = baseFood.carbsG;
     final fat = baseFood.fatG;
+    final barcode = widget.initialBarcode?.trim();
+    final resolvedServingLabel = baseFood.servingLabel.trim().isNotEmpty
+        ? baseFood.servingLabel.trim()
+        : '1 serving (${portionGrams.round()}g)';
 
     final finalFood = Food(
       id: baseFood.id,
       name: name,
-      servingLabel: '1 serving (${portionGrams.round()}g)',
+      servingLabel: resolvedServingLabel,
       calories: calories,
       proteinG: protein,
       carbsG: carbs,
       fatG: fat,
       category: _selectedMeal,
       portionGrams: portionGrams,
-      source: 'ai_scan',
+      source: widget.scanMode == 'nutrition_label' ? 'ai_label_ocr' : 'ai_scan',
+      barcode: (barcode != null && barcode.isNotEmpty) ? barcode : baseFood.barcode,
+      brand: baseFood.brand,
     );
 
     ref.read(diaryProvider.notifier).add(
@@ -339,22 +430,52 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
           portionGrams: portionGrams,
         );
 
-    // Save to Scan History
-    ref.read(scanHistoryProvider.notifier).addScan(
-          id: finalFood.id,
-          foodName: finalFood.name,
-          calories: finalFood.calories,
-          proteinG: finalFood.proteinG,
-          carbsG: finalFood.carbsG,
-          fatG: finalFood.fatG,
-          scanType: ScanType.ai,
-          portionGrams: portionGrams,
-          servingLabel: finalFood.servingLabel,
-          imagePath: ref.read(aiScannerProvider).capturedFile?.path,
-          suggestedMeal: _selectedMeal,
-        );
+    if (!_isHistoryPreview) {
+      // Save to Scan History
+      ref.read(scanHistoryProvider.notifier).addScan(
+            id: finalFood.id,
+            foodName: finalFood.name,
+            calories: finalFood.calories,
+            proteinG: finalFood.proteinG,
+            carbsG: finalFood.carbsG,
+            fatG: finalFood.fatG,
+            scanType: ScanType.ai,
+            portionGrams: portionGrams,
+            servingLabel: finalFood.servingLabel,
+            barcode: finalFood.barcode,
+            imagePath: ref.read(aiScannerProvider).capturedFile?.path,
+            suggestedMeal: _selectedMeal,
+          );
 
-    ref.read(aiScannerProvider.notifier).reset();
+      // Submit barcode + OCR nutrition facts to Calora moderation queue
+      // so approved Indonesian packaged foods become instant hits in Calora DB.
+      if (_submitBarcodeToCatalog &&
+          barcode != null &&
+          barcode.isNotEmpty &&
+          calories > 0) {
+        final foodRequestNotifier = ref.read(foodRequestProvider.notifier);
+        final categoryId = _resolveCategoryId(baseFood.category);
+        Future<void>(() async {
+          try {
+            await foodRequestNotifier.add(
+              foodName: finalFood.name,
+              categoryId: categoryId,
+              servingLabel: finalFood.servingLabel,
+              calories: calories,
+              proteinG: protein,
+              carbsG: carbs,
+              fatG: fat,
+              barcode: barcode,
+              notes: 'Dikirim otomatis dari Scan Label Gizi AI',
+            );
+          } catch (e) {
+            debugPrint('Auto barcode food request note: $e');
+          }
+        });
+      }
+
+      ref.read(aiScannerProvider.notifier).reset();
+    }
     Navigator.of(context).pop();
 
     FoodDiaryScreen.showFoodLoggedFeedback(
@@ -369,6 +490,15 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
 
   @override
   Widget build(BuildContext context) {
+    if (_isHistoryPreview) {
+      return _buildFoodDetailsView(
+        food: _historyPreviewFood!,
+        imagePath: widget.historyImagePath,
+        confidence: 1.0,
+        isHistoryPreview: true,
+      );
+    }
+
     ref.listen<AiScannerState>(aiScannerProvider, (previous, next) {
       // Manage beam animation ticker based on analyzing state
       if (next.status == AiScannerStatus.analyzing) {
@@ -397,16 +527,32 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
         try {
           _cameraController?.resumePreview();
         } catch (_) {}
+      } else if (next.status == AiScannerStatus.quotaExceeded &&
+          previous?.status != AiScannerStatus.quotaExceeded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ref.read(aiScannerProvider.notifier).reset();
+          ContextualPaywallSheet.show(
+            context,
+            type: ContextualPaywallType.aiScannerLimit,
+            quota: ref.read(quotaProvider).scanFood,
+          );
+        });
       }
     });
 
     final scannerState = ref.watch(aiScannerProvider);
+    final quotaState = ref.watch(quotaProvider);
     final size = MediaQuery.sizeOf(context);
     final frameSize = math.min(size.width * 0.76, 320.0);
 
     if (scannerState.status == AiScannerStatus.success &&
         scannerState.recognizedFood != null) {
-      return _buildFoodDetailsView(scannerState);
+      return _buildFoodDetailsView(
+        food: scannerState.recognizedFood!,
+        imagePath: scannerState.capturedFile?.path,
+        confidence: scannerState.confidence,
+      );
     }
 
     return Scaffold(
@@ -426,6 +572,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                   )
                 : Image.file(
                     File(scannerState.capturedFile!.path),
+                    cacheWidth: 1080,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
@@ -515,50 +662,82 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
             ),
           ),
 
-          // ── LAYER 3: Top Navigation Bar ──
+          // ── LAYER 3: Top Navigation Bar & Compact Free Quota Pill ──
           SafeArea(
             child: Align(
               alignment: Alignment.topCenter,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Close button
-                    _buildTopCircleButton(
-                      icon: Icons.close_rounded,
-                      onTap: () {
-                        ref.read(aiScannerProvider.notifier).reset();
-                        Navigator.of(context).pop();
-                      },
-                    ),
-
-                    // Centered title
-                    Text(
-                      'diary.aiScannerTitle'.tr(),
-                      style: GoogleFonts.inter(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-
-                    // Options & History buttons
                     Row(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        // Close button
                         _buildTopCircleButton(
-                          icon: Icons.history_rounded,
-                          onTap: () => ScanHistoryScreen.show(context),
+                          icon: Icons.close_rounded,
+                          onTap: () {
+                            ref.read(aiScannerProvider.notifier).reset();
+                            Navigator.of(context).pop();
+                          },
                         ),
-                        const SizedBox(width: 8),
-                        _buildTopCircleButton(
-                          icon: Icons.more_horiz_rounded,
-                          onTap: _showMoreMenu,
+
+                        // Centered title
+                        Text(
+                          widget.scanMode == 'nutrition_label'
+                              ? (context.locale.languageCode == 'id'
+                                  ? 'Label Gizi'
+                                  : 'Nutrition Label')
+                              : 'diary.aiScannerTitle'.tr(),
+                          style: GoogleFonts.inter(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+
+                        // Options & History buttons
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildTopCircleButton(
+                              icon: Icons.history_rounded,
+                              onTap: () => ScanHistoryScreen.show(context),
+                            ),
+                            const SizedBox(width: 8),
+                            _buildTopCircleButton(
+                              icon: Icons.more_horiz_rounded,
+                              onTap: _showMoreMenu,
+                            ),
+                          ],
                         ),
                       ],
                     ),
+                    if (widget.scanMode == 'nutrition_label') ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        context.locale.languageCode == 'id'
+                            ? 'Arahkan ke tabel Informasi Nilai Gizi'
+                            : 'Align with the Nutrition Facts label',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                    if (!quotaState.isPremium) ...[
+                      const SizedBox(height: 10),
+                      UsageQuotaBadge(
+                        quota: quotaState.scanFood,
+                        isDark: true,
+                        onDarkCameraOverlay: true,
+                        onUpgradeTap: () => PremiumPaywallScreen.show(context),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -799,9 +978,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                 setState(() => _isCameraMode = false);
               }
               // Immediately pick when tapped on gallery icon
-              ref
-                  .read(aiScannerProvider.notifier)
-                  .captureAndScan(ImageSource.gallery);
+              _scanWithSource(ImageSource.gallery);
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -928,23 +1105,29 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
   }
 
   Widget _buildAnalyzingOverlay() {
+    final isLabelMode = widget.scanMode == 'nutrition_label';
+    final isId = context.locale.languageCode == 'id';
+    final statusLabel = isLabelMode
+        ? (isId ? 'Membaca label gizi...' : 'Reading nutrition label...')
+        : 'diary.analyzingFood'.tr();
+
     return Align(
       alignment: const Alignment(0.0, 0.46),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 32),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
         decoration: BoxDecoration(
-          color: const Color(0xFF141619).withValues(alpha: 0.88),
-          borderRadius: BorderRadius.circular(20),
+          color: const Color(0xFF141619).withValues(alpha: 0.86),
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: AppColors.accent.withValues(alpha: 0.35),
+            color: Colors.white.withValues(alpha: 0.14),
             width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.5),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
+              color: Colors.black.withValues(alpha: 0.45),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
@@ -952,38 +1135,20 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(
-              width: 22,
-              height: 22,
+              width: 18,
+              height: 18,
               child: CircularProgressIndicator(
                 color: AppColors.accent,
-                strokeWidth: 2.8,
+                strokeWidth: 2.4,
               ),
             ),
-            const SizedBox(width: 14),
-            Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'diary.analyzingFood'.tr(),
-                    style: GoogleFonts.inter(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    context.locale.languageCode == 'id'
-                        ? 'Menganalisis nutrisi & porsi dengan AI...'
-                        : 'Estimating nutrients & portion with AI...',
-                    style: GoogleFonts.inter(
-                      color: Colors.white70,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
+            const SizedBox(width: 12),
+            Text(
+              statusLabel,
+              style: GoogleFonts.inter(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -1029,7 +1194,9 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
             ),
             const SizedBox(height: 6),
             Text(
-              state.errorMessage ?? 'diary.scanError'.tr(),
+              state.errorType == AiScanErrorType.network
+                  ? 'diary.networkErrorRetry'.tr()
+                  : (state.errorMessage ?? 'diary.scanError'.tr()),
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 color: Colors.white70,
@@ -1059,11 +1226,16 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
     );
   }
 
-  Widget _buildFoodDetailsView(AiScannerState scannerState) {
-    final food = scannerState.recognizedFood!;
+  Widget _buildFoodDetailsView({
+    required Food food,
+    String? imagePath,
+    double confidence = 1.0,
+    bool isHistoryPreview = false,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final size = MediaQuery.sizeOf(context);
-    final confidencePct = (scannerState.confidence * 100).round();
+    final confidencePct = (confidence * 100).round();
+    final hasImage = imagePath != null && imagePath.isNotEmpty;
 
     final totalMacros = food.proteinG + food.fatG + food.carbsG;
     final proteinProgress = totalMacros > 0
@@ -1093,14 +1265,15 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (scannerState.capturedFile != null)
+                  if (hasImage)
                     kIsWeb
                         ? Image.network(
-                            scannerState.capturedFile!.path,
+                            imagePath,
                             fit: BoxFit.cover,
                           )
                         : Image.file(
-                            File(scannerState.capturedFile!.path),
+                            File(imagePath),
+                            cacheWidth: 720,
                             fit: BoxFit.cover,
                           )
                   else
@@ -1307,14 +1480,52 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                       const SizedBox(height: 10),
 
                       // Subtle AI Estimate & Confidence Caption
-                      Text(
-                        '✦ ${'diary.aiEstimateNote'.tr(args: [confidencePct.toString()])}',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white54 : const Color(0xFF9CA3AF),
+                      if (!isHistoryPreview)
+                        Text(
+                          '✦ ${'diary.aiEstimateNote'.tr(args: [confidencePct.toString()])}',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white54 : const Color(0xFF9CA3AF),
+                          ),
                         ),
-                      ),
+                      if (widget.initialBarcode != null &&
+                          widget.initialBarcode!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.qr_code_rounded,
+                              size: 16,
+                              color: isDark
+                                  ? AppColors.accent
+                                  : const Color(0xFF4D7800),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.locale.languageCode == 'id'
+                                    ? 'Simpan barcode ke katalog'
+                                    : 'Save barcode to catalog',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF374151),
+                                ),
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: _submitBarcodeToCatalog,
+                              activeTrackColor: AppColors.accent,
+                              onChanged: (v) {
+                                setState(() => _submitBarcodeToCatalog = v);
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 16),
 
                       // Bottom Actions: Update Details & Add Meal
@@ -1404,7 +1615,9 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                     // Circular White Back Button
                     _buildTopWhiteButton(
                       icon: Icons.arrow_back_rounded,
-                      onTap: () => ref.read(aiScannerProvider.notifier).reset(),
+                      onTap: isHistoryPreview
+                          ? () => Navigator.of(context).pop()
+                          : () => ref.read(aiScannerProvider.notifier).reset(),
                     ),
 
                     // Title: Food Details
@@ -1424,21 +1637,24 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                       ),
                     ),
 
-                    // Actions: History & Close
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildTopWhiteButton(
-                          icon: Icons.history_rounded,
-                          onTap: () => ScanHistoryScreen.show(context),
-                        ),
-                        const SizedBox(width: 8),
-                        _buildTopWhiteButton(
-                          icon: Icons.close_rounded,
-                          onTap: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ),
+                    // Actions: History & Close (or balanced spacer in history preview)
+                    if (isHistoryPreview)
+                      const SizedBox(width: 44)
+                    else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildTopWhiteButton(
+                            icon: Icons.history_rounded,
+                            onTap: () => ScanHistoryScreen.show(context),
+                          ),
+                          const SizedBox(width: 8),
+                          _buildTopWhiteButton(
+                            icon: Icons.close_rounded,
+                            onTap: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -1850,16 +2066,11 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                       ),
                       const SizedBox(height: 8),
 
-                      // Dedicated Scrollable Form Area with Keyboard Avoidance
+                      // Dedicated Scrollable Form Area with isolated leaf KeyboardInsetSpacer
                       Expanded(
                         child: SingleChildScrollView(
                           physics: const ClampingScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(
-                            20,
-                            4,
-                            20,
-                            24 + MediaQuery.viewInsetsOf(sheetInnerContext).bottom,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2053,19 +2264,42 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                                     final carbs = rawCarbs?.clamp(0.0, InputValidators.maxMacroGrams);
                                     final fat = rawFat?.clamp(0.0, InputValidators.maxMacroGrams);
 
-                                    setState(() {
-                                      _selectedMeal = sheetMeal;
-                                    });
+                                    if (_isHistoryPreview) {
+                                      setState(() {
+                                        _selectedMeal = sheetMeal;
+                                        _historyPreviewFood = Food(
+                                          id: food.id,
+                                          name: name.isNotEmpty ? name : food.name,
+                                          servingLabel: portion != null
+                                              ? '1 serving (${portion.round()}g)'
+                                              : food.servingLabel,
+                                          calories: cal ?? food.calories,
+                                          proteinG: pro ?? food.proteinG,
+                                          carbsG: carbs ?? food.carbsG,
+                                          fatG: fat ?? food.fatG,
+                                          category: sheetMeal,
+                                          portionGrams: portion ?? food.portionGrams,
+                                          source: food.source,
+                                          barcode: food.barcode,
+                                          brand: food.brand,
+                                          servings: food.servings,
+                                        );
+                                      });
+                                    } else {
+                                      setState(() {
+                                        _selectedMeal = sheetMeal;
+                                      });
 
-                                    ref.read(aiScannerProvider.notifier).updateFood(
-                                      name: name.isNotEmpty ? name : null,
-                                      portionGrams: portion,
-                                      calories: cal,
-                                      proteinG: pro,
-                                      carbsG: carbs,
-                                      fatG: fat,
-                                      category: sheetMeal,
-                                    );
+                                      ref.read(aiScannerProvider.notifier).updateFood(
+                                        name: name.isNotEmpty ? name : null,
+                                        portionGrams: portion,
+                                        calories: cal,
+                                        proteinG: pro,
+                                        carbsG: carbs,
+                                        fatG: fat,
+                                        category: sheetMeal,
+                                      );
+                                    }
 
                                     Navigator.of(sheetContext).pop();
                                   },
@@ -2079,6 +2313,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                                   ),
                                 ),
                               ),
+                              const KeyboardInsetSpacer(),
                             ],
                           ),
                         ),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FoodRequest } from '../../types';
 import { useAdmin } from '../../context/AdminContext';
@@ -24,12 +24,24 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   onClose,
 }) => {
   const { approveRequest, rejectRequest, users } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { t, language } = useThemeLanguage();
   const [rejectReason, setRejectReason] = useState(
     'Nutritional breakdown requires standard recipe or manufacturer packaging verification.'
   );
   const [isRejecting, setIsRejecting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const macroRatio = useMemo(() => {
+    if (!request) return { pPct: 33, cPct: 34, fPct: 33 };
+    const pKcal = Math.max(0, (request.protein_g || 0) * 4);
+    const cKcal = Math.max(0, (request.carbs_g || 0) * 4);
+    const fKcal = Math.max(0, (request.fat_g || 0) * 9);
+    const total = pKcal + cKcal + fKcal;
+    if (total <= 0) return { pPct: 33, cPct: 34, fPct: 33 };
+    const pPct = Math.round((pKcal / total) * 100);
+    const cPct = Math.round((cKcal / total) * 100);
+    return { pPct, cPct, fPct: Math.max(0, 100 - pPct - cPct) };
+  }, [request]);
 
   if (!isOpen || !request) return null;
 
@@ -59,154 +71,182 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   const isPending = request.status === 'pending';
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-[#181E19] w-full max-w-lg rounded-2xl shadow-2xl border border-[#EAECE8] dark:border-[#263226] overflow-hidden flex flex-col max-h-[calc(100vh-2rem)] my-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/55 backdrop-blur-sm overflow-y-auto animate-fade-in">
+      <div className="bg-white dark:bg-[#141A15] w-full max-w-lg rounded-[24px] shadow-2xl border border-[#E3EAE5] dark:border-[#263226] overflow-hidden flex flex-col max-h-[calc(100vh-2rem)] my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#F2F4F0] dark:border-[#222D23] shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E4E4E7] dark:border-[#27272A] shrink-0">
           <div className="flex items-center space-x-3">
-            <FileText className="w-5 h-5 text-[#16A34A] dark:text-[#3DDC84] stroke-[1.8]" />
+            <div className="w-9 h-9 rounded-lg bg-[#F4F4F5] dark:bg-[#1C1C20] border border-[#E4E4E7] dark:border-[#27272A] text-[#09090B] dark:text-white flex items-center justify-center">
+              <FileText className="w-4 h-4 stroke-[1.9]" />
+            </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+              <h3 className="text-base font-bold text-[#09090B] dark:text-zinc-100">
                 {t('reviewModalTitle')}
               </h3>
-              <p className="text-xs font-mono font-medium text-stone-500 dark:text-stone-400">
-                {t('requestId')}: {request.id}
+              <p className="text-xs text-[#71717A] dark:text-zinc-400">
+                {request.category || request.category_name || 'Food'} · {request.serving_label}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-white transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-[#F4F4F5] dark:bg-[#1C1C20] text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5 stroke-[1.8]" />
+            <X className="w-4 h-4 stroke-[2]" />
           </button>
         </div>
 
         {/* Content */}
         <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-          <div>
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
-                  {request.food_name}
-                </h2>
-                <p className="text-sm font-medium text-stone-600 dark:text-stone-300 mt-0.5">
-                  {t('portionLabel')}: {request.serving_label}
-                </p>
-              </div>
-              <span
-                className={`px-3 py-1 text-xs font-semibold rounded-full capitalize ${
-                  request.status === 'approved'
-                    ? 'bg-[#EBF7EE] dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84]'
-                    : request.status === 'rejected'
-                    ? 'bg-[#FFEBEA] dark:bg-[#381617] text-[#DC2626] dark:text-[#FF5A5F]'
-                    : 'bg-[#FFF8E7] dark:bg-[#332612] text-[#D97706] dark:text-[#FFB020]'
-                }`}
-              >
-                {request.status === 'approved'
-                  ? t('approvedStatus')
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-[#09090B] dark:text-white leading-snug">
+                {request.food_name}
+              </h2>
+              <p className="text-xs font-medium text-[#71717A] dark:text-zinc-400 mt-1">
+                {t('portionLabel')}: {request.serving_label}
+              </p>
+              {request.barcode && (
+                <span className="inline-flex items-center mt-2 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-[#F4F7F4] dark:bg-[#1C241E] border border-[#DCE5DC] dark:border-[#2C3A2E] text-[#1A4D2E] dark:text-emerald-300">
+                  Barcode: {request.barcode}
+                </span>
+              )}
+            </div>
+            <span
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md capitalize shrink-0 border ${
+                request.status === 'approved'
+                  ? 'bg-[#18181B] border-[#18181B] text-white dark:bg-white dark:border-white dark:text-[#09090B]'
                   : request.status === 'rejected'
-                  ? t('rejectedStatus')
-                  : t('pendingStatus')}
+                  ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300'
+                  : 'bg-[#F4F4F5] dark:bg-[#1C1C20] border-[#E4E4E7] dark:border-[#27272A] text-[#09090B] dark:text-zinc-200'
+              }`}
+            >
+              {request.status === 'approved'
+                ? t('approvedStatus')
+                : request.status === 'rejected'
+                ? t('rejectedStatus')
+                : t('pendingStatus')}
+            </span>
+          </div>
+
+          {/* Grouped Apple Health Inset Macro Card */}
+          <div className="bg-[#F2F2F7] dark:bg-[#2C2C2E]/80 p-5 rounded-2xl border border-[#E5E5EA] dark:border-[#38383A] space-y-3.5">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[11px] font-semibold tracking-wider uppercase text-[#8E8E93]">
+                {t('nutritionalValues')}
+              </span>
+              <span className="text-2xl font-bold text-[#1C1C1E] dark:text-white tabular-nums">
+                {request.calories} <span className="text-xs font-semibold text-[#8E8E93]">kcal</span>
               </span>
             </div>
-          </div>
 
-          {/* Macro Breakdown */}
-          <div className="bg-stone-50 dark:bg-[#202820] p-4.5 rounded-xl border border-stone-200/80 dark:border-[#263226]">
-            <p className="text-xs font-bold text-stone-500 dark:text-stone-400 tracking-wider uppercase mb-3">
-              {t('nutritionalValues')}
-            </p>
-            <div className="grid grid-cols-4 gap-2 text-center">
-              <div className="p-2">
-                <span className="text-xs font-semibold text-stone-600 dark:text-stone-300 block">
-                  Calories
+            <div className="flex h-2.5 rounded-full overflow-hidden gap-0.5 p-0.5 bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/5">
+              {macroRatio.pPct > 0 && (
+                <div style={{ width: `${macroRatio.pPct}%` }} className="h-full rounded-full bg-[#1C1C1E] dark:bg-white transition-all duration-300" />
+              )}
+              {macroRatio.cPct > 0 && (
+                <div style={{ width: `${macroRatio.cPct}%` }} className="h-full rounded-full bg-[#71717A] dark:bg-[#98989D] transition-all duration-300" />
+              )}
+              {macroRatio.fPct > 0 && (
+                <div style={{ width: `${macroRatio.fPct}%` }} className="h-full rounded-full bg-[#D4D4D8] dark:bg-[#52525B] transition-all duration-300" />
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="bg-white dark:bg-[#1C1C1E] rounded-xl px-3 py-2.5 border border-black/[0.04] dark:border-white/5 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                  <span>{t('proteinLabel')}</span>
+                  <span className="text-[10px] font-semibold tabular-nums text-[#8E8E93]">{macroRatio.pPct}%</span>
+                </div>
+                <span className="text-base font-bold text-[#1C1C1E] dark:text-white tabular-nums block leading-none">
+                  {request.protein_g} g
                 </span>
-                <span className="text-xl font-bold text-stone-900 dark:text-stone-100">
-                  {request.calories}
-                </span>
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400 block">kcal</span>
+                <div className="h-1.5 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] overflow-hidden">
+                  <div
+                    style={{ width: `${Math.max(request.protein_g > 0 ? 8 : 0, macroRatio.pPct)}%` }}
+                    className="h-full rounded-full bg-[#1C1C1E] dark:bg-white transition-all duration-300"
+                  />
+                </div>
               </div>
-              <div className="p-2">
-                <span className="text-xs font-bold text-[#FF6B57] block">
-                  {t('proteinLabel')}
+              <div className="bg-white dark:bg-[#1C1C1E] rounded-xl px-3 py-2.5 border border-black/[0.04] dark:border-white/5 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                  <span>{t('carbsLabel')}</span>
+                  <span className="text-[10px] font-semibold tabular-nums text-[#8E8E93]">{macroRatio.cPct}%</span>
+                </div>
+                <span className="text-base font-bold text-[#1C1C1E] dark:text-white tabular-nums block leading-none">
+                  {request.carbs_g} g
                 </span>
-                <span className="text-xl font-bold text-[#FF6B57]">
-                  {request.protein_g}
-                </span>
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400 block">g</span>
+                <div className="h-1.5 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] overflow-hidden">
+                  <div
+                    style={{ width: `${Math.max(request.carbs_g > 0 ? 8 : 0, macroRatio.cPct)}%` }}
+                    className="h-full rounded-full bg-[#71717A] dark:bg-[#98989D] transition-all duration-300"
+                  />
+                </div>
               </div>
-              <div className="p-2">
-                <span className="text-xs font-bold text-[#FFA048] block">
-                  {t('carbsLabel')}
+              <div className="bg-white dark:bg-[#1C1C1E] rounded-xl px-3 py-2.5 border border-black/[0.04] dark:border-white/5 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                  <span>{t('fatLabel')}</span>
+                  <span className="text-[10px] font-semibold tabular-nums text-[#8E8E93]">{macroRatio.fPct}%</span>
+                </div>
+                <span className="text-base font-bold text-[#1C1C1E] dark:text-white tabular-nums block leading-none">
+                  {request.fat_g} g
                 </span>
-                <span className="text-xl font-bold text-[#FFA048]">
-                  {request.carbs_g}
-                </span>
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400 block">g</span>
-              </div>
-              <div className="p-2">
-                <span className="text-xs font-bold text-[#7C9CFF] block">
-                  {t('fatLabel')}
-                </span>
-                <span className="text-xl font-bold text-[#7C9CFF]">
-                  {request.fat_g}
-                </span>
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400 block">g</span>
+                <div className="h-1.5 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] overflow-hidden">
+                  <div
+                    style={{ width: `${Math.max(request.fat_g > 0 ? 8 : 0, macroRatio.fPct)}%` }}
+                    className="h-full rounded-full bg-[#A1A1AA] dark:bg-[#636366] transition-all duration-300"
+                  />
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Contributor Metadata */}
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div className="flex items-center space-x-2.5 text-stone-600 dark:text-stone-300">
-              <div className="relative w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84] overflow-hidden">
-                {submitterAvatar ? (
-                  <img
-                    src={submitterAvatar}
-                    alt={submitterName}
-                    className="w-full h-full object-cover rounded-full absolute inset-0"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLElement).style.display = 'none';
-                    }}
-                  />
-                ) : null}
-                <span>{submitterName?.[0]?.toUpperCase() || 'U'}</span>
-              </div>
-              <span className="truncate">
-                {t('submittedByLabel')}:{' '}
-                <strong className="text-stone-900 dark:text-stone-100 font-semibold">
+          {/* Grouped Metadata Rows */}
+          <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] divide-y divide-[#E4E4E7] dark:divide-[#27272A] text-xs">
+            <div className="px-4 py-3 flex items-center justify-between">
+              <span className="text-[#71717A] dark:text-zinc-400">{t('submittedByLabel')}</span>
+              <div className="flex items-center space-x-2">
+                <div className="relative w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 bg-[#F4F4F5] dark:bg-[#27272A] text-[#09090B] dark:text-white overflow-hidden">
+                  {submitterAvatar ? (
+                    <img
+                      src={submitterAvatar}
+                      alt={submitterName}
+                      className="w-full h-full object-cover rounded-full absolute inset-0"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = 'none';
+                      }}
+                    />
+                  ) : null}
+                  <span>{submitterName?.[0]?.toUpperCase() || 'U'}</span>
+                </div>
+                <strong className="text-[#09090B] dark:text-zinc-100 font-semibold">
                   {submitterName}
                 </strong>
-              </span>
-            </div>
-            <div className="flex items-center space-x-2 text-stone-600 dark:text-stone-300">
-              <Clock className="w-4.5 h-4.5 text-stone-400 stroke-[1.8]" />
-              <span>
-                {t('requestDateLabel')}:{' '}
-                <strong className="text-stone-900 dark:text-stone-100 font-semibold">
-                  {formatDate(request.created_at)}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* User Notes */}
-          {request.notes && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1.5">
-                {t('submissionNotes')}
-              </p>
-              <div className="p-3.5 bg-stone-50 dark:bg-[#202820] rounded-xl text-sm italic text-stone-700 dark:text-stone-300 border border-stone-200/80 dark:border-[#263226]">
-                "{request.notes}"
               </div>
             </div>
-          )}
+            <div className="px-4 py-3 flex items-center justify-between">
+              <span className="text-[#71717A] dark:text-zinc-400 flex items-center space-x-1.5">
+                <Clock className="w-3.5 h-3.5" />
+                <span>{t('requestDateLabel')}</span>
+              </span>
+              <strong className="text-[#09090B] dark:text-zinc-100 font-semibold">
+                {formatDate(request.created_at)}
+              </strong>
+            </div>
+            {request.notes && (
+              <div className="px-4 py-3 space-y-1 bg-[#FAFAFA] dark:bg-[#1C1C20]/60">
+                <span className="text-[#71717A] dark:text-zinc-400 block">{t('submissionNotes')}</span>
+                <p className="text-sm text-[#09090B] dark:text-zinc-200 leading-relaxed">
+                  {request.notes}
+                </p>
+              </div>
+            )}
+          </div>
 
           {/* Rejection Input */}
           {isRejecting && (
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-[#263226]">
-              <label className="text-sm font-semibold text-red-600 dark:text-red-400 flex items-center space-x-1.5">
+            <div className="space-y-2 p-4 rounded-xl bg-[#F4F4F5] dark:bg-[#1C1C20] border border-[#E4E4E7] dark:border-[#27272A] animate-row-in">
+              <label className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center space-x-1.5">
                 <AlertCircle className="w-4 h-4 stroke-[2]" />
                 <span>{t('rejectReasonPrompt')}</span>
               </label>
@@ -214,18 +254,22 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 rows={2}
-                className="w-full text-sm p-3 rounded-xl border border-red-300 dark:border-red-800 bg-red-50/50 dark:bg-[#2a1718] text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-red-500/50"
-                placeholder="Explain why this dish submission does not meet verification standards..."
+                className="w-full text-xs p-3 rounded-lg border border-[#D4D4D8] dark:border-[#27272A] bg-white dark:bg-[#141417] text-[#09090B] dark:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100"
+                placeholder={
+                  language === 'id'
+                    ? 'Jelaskan alasan penolakan agar pengguna dapat memperbarui...'
+                    : 'Explain why this submission does not meet verification standards...'
+                }
               />
             </div>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end px-6 py-4 bg-stone-50/80 dark:bg-[#151C16] border-t border-stone-200 dark:border-[#222D23] space-x-3">
+        <div className="flex items-center justify-end px-6 py-4 bg-[#FAFAFA] dark:bg-[#141417] border-t border-[#E4E4E7] dark:border-[#27272A] space-x-2.5">
           <button
             onClick={onClose}
-            className="px-4.5 py-2.5 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#52525B] dark:text-zinc-300 hover:bg-[#F4F4F5] dark:hover:bg-[#1C1C20] transition-colors cursor-pointer"
           >
             {t('cancel')}
           </button>
@@ -237,17 +281,16 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                   <button
                     onClick={() => setIsRejecting(true)}
                     disabled={isSubmitting}
-                    className="px-4.5 py-2.5 text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-300 dark:border-red-800 rounded-xl transition-colors flex items-center space-x-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#09090B] dark:text-zinc-200 bg-white dark:bg-[#1C1C20] hover:bg-[#F4F4F5] border border-[#E4E4E7] dark:border-[#27272A] transition-colors cursor-pointer"
                   >
-                    <X className="w-4 h-4 stroke-[2]" />
-                    <span>{t('rejectSubmission')}</span>
+                    {t('rejectSubmission')}
                   </button>
                   <button
                     onClick={handleApprove}
                     disabled={isSubmitting}
-                    className="px-5 py-2.5 text-sm font-bold bg-[#B8FF3B] text-[#0C2417] hover:brightness-105 active:scale-95 rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                    className="px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#18181B] text-white dark:bg-[#FAFAFA] dark:text-[#09090B] hover:bg-[#27272A] dark:hover:bg-[#E4E4E7] transition-colors flex items-center space-x-1.5 cursor-pointer"
                   >
-                    <Check className="w-4 h-4 text-[#0C2417] stroke-[2.5]" />
+                    <Check className="w-4 h-4 stroke-[2.2]" />
                     <span>{t('approveAndPublish')}</span>
                   </button>
                 </>
@@ -255,9 +298,9 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                 <button
                   onClick={handleReject}
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 text-sm font-bold bg-red-600 text-white hover:bg-red-700 rounded-xl transition-colors flex items-center space-x-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-rose-600 text-white hover:bg-rose-500 transition-colors cursor-pointer"
                 >
-                  <span>{t('confirmReject')}</span>
+                  {t('confirmReject')}
                 </button>
               )}
             </>

@@ -5,84 +5,15 @@
 // Zero client credentials: GEMINI_API_KEY is read securely from server-side environment.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
-
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      ...CORS_HEADERS,
-      "Content-Type": "application/json",
-    },
-  });
-}
-
-/**
- * Validates the Authorization header and verifies the caller is an authenticated Supabase user.
- */
-async function authenticateUser(req: Request): Promise<{ user: any; errorResponse?: Response }> {
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) {
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.error("Missing SUPABASE_URL or SUPABASE_ANON_KEY environment variables");
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Server configuration error" }, 500),
-    };
-  }
-
-  try {
-    const supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: {
-        headers: { Authorization: authHeader },
-      },
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-
-    const { data: { user }, error } = await supabaseClient.auth.getUser(token);
-
-    if (error || !user) {
-      return {
-        user: null,
-        errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-      };
-    }
-
-    return { user };
-  } catch (err: any) {
-    console.error("Auth verification failed:", err.message);
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-}
+import {
+  CORS_HEADERS,
+  FREE_AI_INSIGHTS_WEEKLY_LIMIT,
+  authenticateUser,
+  getUtcIsoWeekKey,
+  jsonResponse,
+  refundQuotaOnFailure,
+  reserveQuota,
+} from "../_shared/quota.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -94,9 +25,9 @@ Deno.serve(async (req: Request) => {
   }
 
   // 1. Authenticate user
-  const { user, errorResponse } = await authenticateUser(req);
-  if (errorResponse) {
-    return errorResponse;
+  const { user, supabaseClient, errorResponse } = await authenticateUser(req);
+  if (errorResponse || !supabaseClient) {
+    return errorResponse!;
   }
 
   // 2. Parse request telemetry
@@ -118,6 +49,19 @@ Deno.serve(async (req: Request) => {
       500
     );
   }
+
+  // 3. Atomically validate entitlement & reserve Free weekly quota
+  const periodKey = getUtcIsoWeekKey();
+  const reservation = await reserveQuota(
+    supabaseClient,
+    "generate_insights",
+    periodKey,
+    FREE_AI_INSIGHTS_WEEKLY_LIMIT
+  );
+  if (!reservation.allowed || reservation.errorResponse || !reservation.quota) {
+    return reservation.errorResponse!;
+  }
+  const quota = reservation.quota;
 
   // Build telemetry summary for prompt
   const goal = profile.goal || "maintain";
@@ -258,6 +202,7 @@ Return ONLY a valid JSON object strictly matching this schema:
   }
 
   if (!textOutput) {
+    await refundQuotaOnFailure(user.id, "generate_insights", periodKey, quota.isPremium);
     return jsonResponse(
       {
         success: false,
@@ -273,9 +218,11 @@ Return ONLY a valid JSON object strictly matching this schema:
       success: true,
       model: successfulModel,
       report: parsed,
+      quota,
     });
   } catch (parseErr: any) {
     console.error("[generate-insights] Failed to parse JSON:", parseErr.message, textOutput);
+    await refundQuotaOnFailure(user.id, "generate_insights", periodKey, quota.isPremium);
     return jsonResponse(
       {
         success: false,

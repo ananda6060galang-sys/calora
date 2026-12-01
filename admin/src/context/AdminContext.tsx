@@ -12,7 +12,6 @@ import { foodRequestService } from '../services/foodRequestService';
 import { foodService } from '../services/foodService';
 import { categoryService } from '../services/categoryService';
 import { userService } from '../services/userService';
-import { INITIAL_ACTIVITIES } from '../lib/mockData';
 import { supabase } from '../lib/supabase';
 
 interface Toast {
@@ -73,7 +72,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [foods, setFoods] = useState<Food[]>([]);
   const [categories, setCategories] = useState<FoodCategory[]>([]);
   const [users, setUsers] = useState<Profile[]>([]);
-  const [activities, setActivities] = useState<AdminActivity[]>(INITIAL_ACTIVITIES);
+  const [activities, setActivities] = useState<AdminActivity[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const showToast = (message: string, type: Toast['type'] = 'info') => {
@@ -102,15 +101,24 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const loadData = async () => {
     try {
       setIsLoading(true);
-      const [currentUser, allRequests, allFoods, allCategories, allUsers] = await Promise.all([
-        authService.getCurrentUser(),
+      const currentUser = await authService.getCurrentUser();
+      setUser(currentUser);
+
+      if (!currentUser) {
+        setRequests([]);
+        setFoods([]);
+        setCategories([]);
+        setUsers([]);
+        return;
+      }
+
+      const [allRequests, allFoods, allCategories, allUsers] = await Promise.all([
         foodRequestService.getAll(),
         foodService.getAll(),
         categoryService.getAll(),
         userService.getAll(),
       ]);
 
-      setUser(currentUser);
       setRequests(allRequests);
       setFoods(allFoods);
       setCategories(allCategories);

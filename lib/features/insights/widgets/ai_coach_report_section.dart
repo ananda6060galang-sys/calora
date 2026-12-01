@@ -4,6 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../models/ai_insight_report.dart';
+import '../../../models/ai_quota.dart';
+import '../../premium/widgets/usage_quota_badge.dart';
 
 /// Full editorial section rendering the AI Nutrition Coach Report
 /// inside InsightsDetailScreen. Adheres strictly to Calora's botanical design
@@ -15,12 +17,16 @@ class AiCoachReportSection extends StatelessWidget {
     required this.isLoading,
     required this.isDark,
     required this.onRefresh,
+    this.quota,
+    this.onUpgradeTap,
   });
 
   final AiInsightReport? report;
   final bool isLoading;
   final bool isDark;
   final VoidCallback onRefresh;
+  final FeatureQuota? quota;
+  final VoidCallback? onUpgradeTap;
 
   @override
   Widget build(BuildContext context) {
@@ -143,6 +149,15 @@ class AiCoachReportSection extends StatelessWidget {
             ),
           ],
         ),
+
+        if (quota != null && !quota!.isPremium) ...[
+          const SizedBox(height: 12),
+          UsageQuotaBadge(
+            quota: quota!,
+            isDark: isDark,
+            onUpgradeTap: onUpgradeTap,
+          ),
+        ],
 
         const SizedBox(height: 20),
 

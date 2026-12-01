@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAdmin } from '../../context/AdminContext';
 import { useThemeLanguage } from '../../context/ThemeLanguageContext';
 import { FoodRequest } from '../../types';
+import { Pagination } from '../ui/Pagination';
 import { BulkRejectRequestModal } from '../modals/BulkRejectRequestModal';
 import {
   Inbox,
@@ -11,8 +12,6 @@ import {
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
-  ChevronLeft,
-  ChevronRight,
   X,
   Eye,
   Check,
@@ -23,6 +22,8 @@ import { formatTimeAgo } from '../../lib/utils';
 
 interface ModerationQueueTableProps {
   onOpenRequestModal?: (req: FoodRequest) => void;
+  selectedRequestId?: string | null;
+  onSelectRequest?: (req: FoodRequest) => void;
   isFullPage?: boolean;
 }
 
@@ -31,9 +32,11 @@ type SortOrder = 'asc' | 'desc';
 
 export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
   onOpenRequestModal,
+  selectedRequestId,
+  onSelectRequest,
   isFullPage = false,
 }) => {
-  const { requests, approveRequest, rejectRequest, approveRequests, rejectRequests, deleteRequests, users } = useAdmin();
+  const { requests, approveRequest, rejectRequest, approveRequests, rejectRequests, deleteRequests, users, searchQuery } = useAdmin();
   const { t } = useThemeLanguage();
 
   const getSubmitterDisplayName = (req: FoodRequest) => {
@@ -67,7 +70,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
   // 4. PAGINATION STATE
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(isFullPage ? 8 : 5);
+  const [pageSize, setPageSize] = useState(isFullPage ? 10 : 5);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -95,9 +98,9 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
   // Processed requests (Search, Filter, Sort)
   const processedRequests = useMemo(() => {
+    const q = (searchTerm || searchQuery).toLowerCase().trim();
     return requests
       .filter((req) => {
-        const q = searchTerm.toLowerCase().trim();
         const matchesSearch =
           !q ||
           req.food_name.toLowerCase().includes(q) ||
@@ -131,7 +134,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
         }
         return sortOrder === 'asc' ? comparison : -comparison;
       });
-  }, [requests, searchTerm, statusFilter, categoryFilter, sortField, sortOrder]);
+  }, [requests, searchTerm, searchQuery, statusFilter, categoryFilter, sortField, sortOrder]);
 
   // Pagination bounds
   const totalEntries = processedRequests.length;
@@ -190,50 +193,25 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
   return (
     <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] border border-[#EAEFE8] dark:border-[#212E23] shadow-xs overflow-hidden transition-colors duration-200">
-      {/* ── TOOLBAR: SEARCH & FILTER CONTROLS ───────────────────────── */}
-      <div className="p-5 border-b border-[#EAECE8] dark:border-[#212E23] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <h3 className="text-base font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight">
-              {t('recentSubmissions')}
-            </h3>
-            {pendingCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EBF7EA] dark:bg-[#152B1E] text-[#16A34A] dark:text-[#B8FF3B]">
-                {pendingCount} Pending
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-            {t('submissionsSubtitle')}
-          </p>
-        </div>
-
-        {/* Toolbar interactive filters */}
-        <div className="flex items-center flex-wrap gap-2.5">
-          {/* 1. SEARCH INPUT */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-stone-400 dark:text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.8]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search dishes or users..."
-              className="bg-[#EFF2EE] dark:bg-[#1A241E] border border-[#E0E5DF] dark:border-[#263226] text-sm text-[#111111] dark:text-[#F3F5EF] placeholder-stone-500 dark:placeholder-stone-400 rounded-full pl-10 pr-8 py-2.5 focus:outline-none focus:border-[#B8FF3B] focus:ring-1 focus:ring-[#B8FF3B] w-52 sm:w-64 transition-colors"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5 stroke-[2]" />
-              </button>
-            )}
+      {/* ── TOOLBAR: CLEAN HEADER + UNIFIED FILTER ROW ──────────────── */}
+      <div className="px-6 py-5 border-b border-[#EAECE8] dark:border-[#212E23] flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center space-x-2.5">
+              <h3 className="text-base font-bold text-[#09090B] dark:text-[#FAFAFA] tracking-tight">
+                {t('recentSubmissions')}
+              </h3>
+              {pendingCount > 0 && (
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-[#EBF7EA] dark:bg-[#152B1E] border border-[#CDE6CE] dark:border-[#24472D] text-[#16A34A] dark:text-[#4ADE80]">
+                  {pendingCount} Pending
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#6F7E72] dark:text-[#98A89A] mt-1">
+              {t('submissionsSubtitle')}
+            </p>
           </div>
 
-          {/* CATEGORY FILTER */}
           {categoriesList.length > 0 && (
             <select
               value={categoryFilter}
@@ -241,7 +219,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                 setCategoryFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="bg-white dark:bg-[#1A241E] border border-gray-200 dark:border-gray-700 rounded-full px-4 py-2.5 text-sm font-medium text-stone-700 dark:text-stone-300 focus:outline-none cursor-pointer shadow-2xs"
+              className="h-9 bg-white dark:bg-[#1A241E] border border-[#DCE5DD] dark:border-[#2D382D] rounded-xl px-3.5 text-xs font-semibold text-[#0B1B10] dark:text-[#E2EAE3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A34A] dark:focus-visible:ring-[#B8FF3B] cursor-pointer"
             >
               <option value="all">All Categories</option>
               {categoriesList.map((c) => (
@@ -251,31 +229,58 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
               ))}
             </select>
           )}
+        </div>
 
-          {/* 2. STATUS TABS */}
-          <div className="flex items-center space-x-1 p-0.5 bg-[#EFF2EE] dark:bg-[#1A241E] rounded-full border border-gray-200 dark:border-gray-700 overflow-x-auto text-sm font-semibold">
+        {/* Filter Row */}
+        <div className="flex items-center flex-wrap gap-2.5">
+          {!isFullPage && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#6F7E72] dark:text-[#849686] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.8]" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search dishes or users..."
+                className="bg-[#F4F7F4] dark:bg-[#1A241E] border border-[#DCE5DD] dark:border-[#2D382D] text-xs text-[#0B1B10] dark:text-[#F3F5EF] placeholder-[#6F7E72] dark:placeholder-[#849686] rounded-xl pl-10 pr-8 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A34A] dark:focus-visible:ring-[#B8FF3B] w-52 sm:w-64 transition-colors"
+              />
+              {searchTerm && (
+                <button
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6F7E72] hover:text-[#0B1B10] dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5 stroke-[2]" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Status Filter Tabs (Clean Calora Segmented Control) */}
+          <div className="inline-flex items-center space-x-1 p-1 bg-[#F4F7F4] dark:bg-[#202820] rounded-[12px] border border-[#DCE5DD] dark:border-[#2D382D] overflow-x-auto text-xs font-semibold">
             <button
               onClick={() => {
                 setStatusFilter('all');
                 setCurrentPage(1);
               }}
-              className={`px-4 py-2 rounded-full transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-[9px] transition-colors cursor-pointer ${
                 statusFilter === 'all'
-                  ? 'bg-white dark:bg-[#253628] text-[#111111] dark:text-white shadow-2xs font-bold'
-                  : 'text-stone-600 hover:text-black dark:text-stone-400 dark:hover:text-white'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
-              All
+              All ({requests.length})
             </button>
             <button
               onClick={() => {
                 setStatusFilter('pending');
                 setCurrentPage(1);
               }}
-              className={`px-4 py-2 rounded-full transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-[9px] transition-colors cursor-pointer ${
                 statusFilter === 'pending'
-                  ? 'bg-[#B8FF3B] text-[#0C2417] font-bold shadow-2xs'
-                  : 'text-stone-600 hover:text-black dark:text-stone-400 dark:hover:text-white'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
               Pending ({pendingCount})
@@ -285,10 +290,10 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                 setStatusFilter('approved');
                 setCurrentPage(1);
               }}
-              className={`px-4 py-2 rounded-full transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-[9px] transition-colors cursor-pointer ${
                 statusFilter === 'approved'
-                  ? 'bg-white dark:bg-[#253628] text-[#111111] dark:text-white shadow-2xs font-bold'
-                  : 'text-stone-600 hover:text-black dark:text-stone-400 dark:hover:text-white'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
               Approved ({approvedCount})
@@ -298,10 +303,10 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                 setStatusFilter('rejected');
                 setCurrentPage(1);
               }}
-              className={`px-4 py-2 rounded-full transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-[9px] transition-colors cursor-pointer ${
                 statusFilter === 'rejected'
-                  ? 'bg-white dark:bg-[#253628] text-[#111111] dark:text-white shadow-2xs font-bold'
-                  : 'text-stone-600 hover:text-black dark:text-stone-400 dark:hover:text-white'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
               Rejected ({rejectedCount})
@@ -312,12 +317,12 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
       {/* ── BULK ACTION BAR ───────────────────────────────────────── */}
       {selectedIds.length > 0 && (
-        <div className="p-3.5 mx-4 my-3 bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl flex items-center justify-between flex-wrap gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="p-3.5 mx-4 my-3 bg-[#EDF4ED] dark:bg-[#152B1E] border border-[#CDE6CE] dark:border-[#24472D] rounded-xl flex items-center justify-between flex-wrap gap-2 animate-row-in">
           <div className="flex items-center space-x-2.5">
-            <span className="w-5.5 h-5.5 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">
+            <span className="w-6 h-6 rounded-full bg-[#0B1B10] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417] text-xs font-bold flex items-center justify-center">
               {selectedIds.length}
             </span>
-            <span className="text-sm font-semibold text-red-900 dark:text-red-200">
+            <span className="text-sm font-semibold text-[#0B1B10] dark:text-white">
               {selectedIds.length} {t('itemsSelected')}
             </span>
           </div>
@@ -327,14 +332,14 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
               <>
                 <button
                   onClick={handleBulkApprove}
-                  className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 active:scale-95 text-white text-sm font-bold flex items-center space-x-2 transition-all shadow-2xs cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-white text-sm font-semibold flex items-center space-x-2 transition-colors cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2]" />
                   <span>{t('bulkApprove')} ({pendingSelectedCount})</span>
                 </button>
                 <button
                   onClick={() => setIsBulkRejectModalOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-sm font-bold flex items-center space-x-2 transition-all shadow-2xs cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-white dark:bg-[#181E19] border border-[#DCE5DD] dark:border-[#2D382D] text-[#0B1B10] dark:text-white hover:bg-[#F4F7F4] text-sm font-semibold flex items-center space-x-2 transition-colors cursor-pointer"
                 >
                   <XCircle className="w-4 h-4 stroke-[2]" />
                   <span>{t('bulkReject')}</span>
@@ -403,29 +408,31 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                 </div>
               </th>
 
-              {/* SUBMITTED BY */}
-              <th
-                onClick={() => handleSort('user_id')}
-                className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
-              >
-                <div className="flex items-center space-x-1">
-                  <span>{t('submittedBy')}</span>
-                  {sortField === 'user_id' ? (
-                    sortOrder === 'asc' ? (
-                      <ChevronUp className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B]" strokeWidth={1.8} />
+              {/* SUBMITTED BY (hidden in compact 8-col Master-Detail mode, shown in Food sub-line) */}
+              {!isFullPage && (
+                <th
+                  onClick={() => handleSort('user_id')}
+                  className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
+                >
+                  <div className="flex items-center space-x-1">
+                    <span>{t('submittedBy')}</span>
+                    {sortField === 'user_id' ? (
+                      sortOrder === 'asc' ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B]" strokeWidth={1.8} />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B]" strokeWidth={1.8} />
+                      )
                     ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B]" strokeWidth={1.8} />
-                    )
-                  ) : (
-                    <ChevronsUpDown className="w-3.5 h-3.5 opacity-30" strokeWidth={1.8} />
-                  )}
-                </div>
-              </th>
+                      <ChevronsUpDown className="w-3.5 h-3.5 opacity-30" strokeWidth={1.8} />
+                    )}
+                  </div>
+                </th>
+              )}
 
               {/* CALORIES & MACROS */}
               <th
                 onClick={() => handleSort('calories')}
-                className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
+                className="py-3.5 px-3 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
               >
                 <div className="flex items-center space-x-1">
                   <span>{t('caloriesMacros')}</span>
@@ -444,7 +451,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
               {/* SUBMITTED DATE */}
               <th
                 onClick={() => handleSort('created_at')}
-                className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
+                className="py-3.5 px-3 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors whitespace-nowrap"
               >
                 <div className="flex items-center space-x-1">
                   <span>{t('dateCol')}</span>
@@ -463,7 +470,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
               {/* STATUS */}
               <th
                 onClick={() => handleSort('status')}
-                className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
+                className="py-3.5 px-3 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
               >
                 <div className="flex items-center space-x-1">
                   <span>{t('status')}</span>
@@ -480,14 +487,14 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
               </th>
 
               {/* ACTIONS */}
-              <th className="py-3.5 px-4 text-right">{t('actionCol')}</th>
+              <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">{t('actionCol')}</th>
             </tr>
           </thead>
 
           <tbody className="divide-y divide-[#EAECE8] dark:divide-[#222D23]">
             {paginatedRequests.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-12 text-center text-gray-400">
+                <td colSpan={isFullPage ? 6 : 7} className="py-12 text-center text-gray-400">
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <Inbox className="w-8 h-8 opacity-40 text-gray-400" strokeWidth={1.8} />
                     <p className="font-semibold text-xs text-[#111111] dark:text-[#F3F5EF]">
@@ -502,22 +509,30 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
             ) : (
               paginatedRequests.map((req) => {
                 const isChecked = selectedIds.includes(req.id);
+                const isInspected = selectedRequestId === req.id;
 
                 return (
                   <tr
                     key={req.id}
-                    className={`hover:bg-gray-50/70 dark:hover:bg-[#202820] transition-colors ${
-                      isChecked ? 'bg-green-50/30 dark:bg-[#18231B]/50' : ''
+                    onClick={() => onSelectRequest?.(req)}
+                    className={`transition-colors ${
+                      onSelectRequest ? 'cursor-pointer' : ''
+                    } ${
+                      isInspected
+                        ? 'bg-[#EEF6EE] dark:bg-[#16291B]'
+                        : isChecked
+                        ? 'bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30'
+                        : 'hover:bg-[#FAFCFA] dark:hover:bg-[#19231B]'
                     }`}
                   >
                     {/* CHECKBOX CELL */}
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => toggleSelect(req.id)}
                         aria-label={`Select ${req.food_name}`}
                         className={`w-4 h-4 rounded flex items-center justify-center transition-all cursor-pointer mx-auto ${
                           isChecked
-                            ? 'bg-[#111111] dark:bg-white text-white dark:text-[#111111]'
+                            ? 'bg-[#16A34A] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417]'
                             : 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1A241E]'
                         }`}
                       >
@@ -528,18 +543,26 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                     </td>
 
                     {/* FOOD ITEM */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-3">
                       <div>
                         <p className="font-bold text-sm text-[#111111] dark:text-[#F3F5EF] leading-tight">
                           {req.food_name}
                         </p>
-                        <div className="flex items-center space-x-1.5 text-xs text-stone-500 dark:text-stone-400 mt-1 font-medium">
+                        <div className="flex items-center flex-wrap gap-x-1.5 text-xs text-stone-500 dark:text-stone-400 mt-1 font-medium">
                           <span>{req.serving_label}</span>
                           {(req.category || req.category_name) && (
                             <>
-                              <span>•</span>
+                              <span>·</span>
                               <span className="text-stone-600 dark:text-stone-300">
                                 {req.category || req.category_name}
+                              </span>
+                            </>
+                          )}
+                          {isFullPage && (
+                            <>
+                              <span>·</span>
+                              <span className="text-stone-600 dark:text-stone-300">
+                                {getSubmitterDisplayName(req)}
                               </span>
                             </>
                           )}
@@ -548,58 +571,62 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                     </td>
 
                     {/* SUBMITTED BY */}
-                    <td className="py-3.5 px-4 text-[#111111] dark:text-[#F3F5EF]">
-                      <div className="flex items-center space-x-2.5">
-                        <div className="relative w-7.5 h-7.5 rounded-full flex items-center justify-center font-bold text-xs shrink-0 bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84] overflow-hidden">
-                          {getSubmitterAvatar(req) ? (
-                            <img
-                              src={getSubmitterAvatar(req)}
-                              alt={getSubmitterDisplayName(req)}
-                              className="w-full h-full object-cover rounded-full absolute inset-0"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLElement).style.display = 'none';
-                              }}
-                            />
-                          ) : null}
-                          <span>{getSubmitterDisplayName(req)?.[0]?.toUpperCase() || 'U'}</span>
-                        </div>
-                        <div>
-                          <div className="font-semibold text-sm leading-tight text-stone-900 dark:text-white">
-                            {getSubmitterDisplayName(req)}
+                    {!isFullPage && (
+                      <td className="py-3.5 px-4 text-[#111111] dark:text-[#F3F5EF]">
+                        <div className="flex items-center space-x-2.5">
+                          <div className="relative w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 bg-[#EDF4ED] dark:bg-[#163220] border border-[#CDE6CE] dark:border-[#24472D] text-[#15803D] dark:text-[#B8FF3B] overflow-hidden">
+                            {getSubmitterAvatar(req) ? (
+                              <img
+                                src={getSubmitterAvatar(req)}
+                                alt={getSubmitterDisplayName(req)}
+                                className="w-full h-full object-cover rounded-full absolute inset-0"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            ) : null}
+                            <span>{getSubmitterDisplayName(req)?.[0]?.toUpperCase() || 'U'}</span>
                           </div>
-                          <div className="text-xs text-stone-500 dark:text-stone-400 font-medium mt-0.5">
-                            {req.submitter_name && req.submitter_name !== 'Community Member' ? 'Verified Member' : 'Mobile User'}
+                          <div>
+                            <div className="font-semibold text-sm leading-tight text-stone-900 dark:text-white">
+                              {getSubmitterDisplayName(req)}
+                            </div>
+                            <div className="text-xs text-stone-500 dark:text-stone-400 font-medium mt-0.5">
+                              {req.submitter_name && req.submitter_name !== 'Community Member' ? 'Verified Member' : 'Mobile User'}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
+                      </td>
+                    )}
 
                     {/* CALORIES & MACROS */}
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-sm text-[#111111] dark:text-[#F3F5EF]">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <div className="font-bold text-sm text-[#0B1B10] dark:text-[#F3F5EF]">
                         {req.calories} kcal
                       </div>
-                      <div className="flex items-center space-x-2 text-xs text-stone-500 mt-1 font-semibold">
-                        <span className="text-[#FF6B57]">{req.protein_g}g P</span>
-                        <span className="text-[#FFC24B]">{req.carbs_g}g C</span>
-                        <span className="text-[#7C9CFF]">{req.fat_g}g F</span>
+                      <div className="flex items-center space-x-1.5 text-xs text-[#6F7E72] dark:text-stone-400 mt-1 font-medium tabular-nums">
+                        <span>{req.protein_g}g P</span>
+                        <span>·</span>
+                        <span>{req.carbs_g}g C</span>
+                        <span>·</span>
+                        <span>{req.fat_g}g F</span>
                       </div>
                     </td>
 
                     {/* DATE */}
-                    <td className="py-3.5 px-4 text-stone-500 dark:text-stone-400 text-xs font-medium">
+                    <td className="py-3.5 px-3 text-stone-500 dark:text-stone-400 text-xs font-medium whitespace-nowrap">
                       {formatTimeAgo(req.created_at)}
                     </td>
 
                     {/* STATUS */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold capitalize ${
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${
                           req.status === 'approved'
-                            ? 'bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84] border border-emerald-200 dark:border-[#234B2D]'
+                            ? 'bg-emerald-50 border-emerald-200 text-[#15803D] dark:bg-[#14331C] dark:border-[#24472D] dark:text-[#4ADE80]'
                             : req.status === 'pending'
-                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800'
-                            : 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900'
+                            ? 'bg-[#F4F6F4] dark:bg-[#1E251F] text-[#3F4E43] dark:text-stone-300 border-[#DCE4DD] dark:border-[#2E382F]'
+                            : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/50'
                         }`}
                       >
                         {req.status}
@@ -607,21 +634,24 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                     </td>
 
                     {/* ACTIONS */}
-                    <td className="py-3.5 px-4 text-right">
+                    <td
+                      className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="flex items-center justify-end space-x-1.5">
                         {req.status === 'pending' && (
                           <>
                             <button
                               onClick={() => approveRequest(req.id)}
                               title="Approve submission"
-                              className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84] hover:bg-emerald-100 dark:hover:bg-[#1C4627] flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-[#14331C] border border-emerald-200 dark:border-[#24472D] text-[#16A34A] dark:text-[#3DDC84] hover:bg-[#16A34A] hover:text-white dark:hover:bg-[#3DDC84] dark:hover:text-[#0B1B10] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <CheckCircle2 className="w-4 h-4" strokeWidth={1.8} />
                             </button>
                             <button
                               onClick={() => rejectRequest(req.id, 'Nutritional data incomplete')}
                               title="Reject submission"
-                              className="w-8 h-8 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/60 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-[#F4F7F4] dark:bg-[#1A241E] border border-[#DCE5DD] dark:border-[#2D382D] text-[#5E6D61] dark:text-[#98A89A] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <XCircle className="w-4 h-4" strokeWidth={1.8} />
                             </button>
@@ -631,7 +661,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                           <button
                             onClick={() => onOpenRequestModal(req)}
                             title="View details"
-                            className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-[#253026] text-stone-600 dark:text-stone-300 hover:text-[#16A34A] dark:hover:text-[#B8FF3B] flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-full bg-[#F4F7F4] dark:bg-[#1A241E] border border-[#DCE5DD] dark:border-[#2D382D] text-[#4E5C50] dark:text-[#98A89A] hover:text-[#0B1B10] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <Eye className="w-4 h-4" strokeWidth={1.8} />
                           </button>
@@ -646,80 +676,20 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
         </table>
       </div>
 
-      {/* ── PAGINATION CONTROLS ───────────────────────────────────── */}
-      <div className="p-4 border-t border-[#EAECE8] dark:border-[#222D23] flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-stone-600 dark:text-stone-400">
-        <div>
-          {t('showingText')}{' '}
-          <span className="font-bold text-[#111111] dark:text-[#F3F5EF]">
-            {totalEntries === 0 ? 0 : (validCurrentPage - 1) * pageSize + 1}
-          </span>{' '}
-          {t('toText')}{' '}
-          <span className="font-bold text-[#111111] dark:text-[#F3F5EF]">
-            {Math.min(validCurrentPage * pageSize, totalEntries)}
-          </span>{' '}
-          {t('ofText')}{' '}
-          <span className="font-bold text-[#111111] dark:text-[#F3F5EF]">
-            {totalEntries}
-          </span>{' '}
-          {t('entriesText')}
-        </div>
-
-        <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1">
-            <span className="text-xs font-medium">{t('rowsText')}</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="bg-gray-50 dark:bg-[#202820] border border-gray-200 dark:border-[#2D382D] rounded-lg px-2.5 py-1 text-sm text-stone-700 dark:text-stone-300 focus:outline-none cursor-pointer"
-            >
-              <option value={3}>3</option>
-              <option value={5}>5</option>
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-            </select>
-          </div>
-
-          <div className="flex items-center space-x-1">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={validCurrentPage <= 1}
-              className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .slice(
-                Math.max(0, validCurrentPage - 2),
-                Math.min(totalPages, validCurrentPage + 1)
-              )
-              .map((pageNum) => (
-                <button
-                  key={pageNum}
-                  onClick={() => setCurrentPage(pageNum)}
-                  className={`w-8.5 h-8.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-                    validCurrentPage === pageNum
-                      ? 'bg-[#B8FF3B] text-[#0C2417] shadow-2xs font-extrabold'
-                      : 'hover:bg-gray-100 dark:hover:bg-[#202820] text-stone-600 dark:text-stone-400'
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              ))}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={validCurrentPage >= totalPages}
-              className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* ── UNIFIED PAGINATION BAR ────────────────────────────────── */}
+      <Pagination
+        currentPage={validCurrentPage}
+        totalPages={totalPages}
+        totalEntries={totalEntries}
+        pageSize={pageSize}
+        onPageChange={setCurrentPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setCurrentPage(1);
+        }}
+        pageSizeOptions={[5, 10, 20]}
+        itemLabel={t('entriesText')}
+      />
 
       {/* Bulk Reject Modal */}
       <BulkRejectRequestModal

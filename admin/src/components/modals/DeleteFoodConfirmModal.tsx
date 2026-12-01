@@ -60,10 +60,10 @@ export const DeleteFoodConfirmModal: React.FC<DeleteFoodConfirmModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white dark:bg-[#181E19] w-full max-w-md rounded-2xl shadow-2xl border border-[#EAECE8] dark:border-[#263226] overflow-hidden flex flex-col max-h-[calc(100vh-2rem)] my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4.5 border-b border-[#F2F4F0] dark:border-[#222D23] shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#F2F4F0] dark:border-[#222D23] shrink-0">
           <div className="flex items-center space-x-3">
-            <div className="w-8.5 h-8.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-4.5 h-4.5 stroke-[2]" />
+            <div className="w-9 h-9 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4 stroke-[2]" />
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
@@ -86,7 +86,7 @@ export const DeleteFoodConfirmModal: React.FC<DeleteFoodConfirmModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4.5 overflow-y-auto flex-1">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           <div className="p-4 bg-red-50/70 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-xl">
             {isBulk ? (
               <div>
@@ -153,7 +153,7 @@ export const DeleteFoodConfirmModal: React.FC<DeleteFoodConfirmModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isDeleting}
-            className="px-4.5 py-2.5 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="px-4 py-2.5 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer"
           >
             {t('cancel')}
           </button>

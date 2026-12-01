@@ -86,6 +86,69 @@ class MealReminderNotifier extends StateNotifier<MealRemindersState> {
 
   static const String _storageKey = 'calora_meal_reminders_config_v1';
 
+  /// Loads saved reminder times from SharedPreferences and reschedules them in
+  /// the device's local timezone at app launch (even before Notifications UI opens).
+  static Future<void> resyncSavedSchedules() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      var current = MealRemindersState.defaultState;
+      if (raw != null) {
+        final Map<String, dynamic> data = json.decode(raw);
+        current = MealRemindersState(
+          breakfast: MealReminderConfig.fromMap(data['breakfast'] ?? {}),
+          lunch: MealReminderConfig.fromMap(data['lunch'] ?? {}),
+          dinner: MealReminderConfig.fromMap(data['dinner'] ?? {}),
+        );
+      }
+      await _applySchedules(current);
+    } catch (_) {}
+  }
+
+  static Future<void> _applySchedules(MealRemindersState target) async {
+    final ns = NotificationService.instance;
+    await ns.initialize();
+
+    if (target.breakfast.enabled) {
+      await ns.scheduleDailyMealReminder(
+        id: 101,
+        title: 'Waktunya Sarapan Sehat! 🌅',
+        body: 'Jangan lewatkan sarapan. Catat energimu hari ini di Calora.',
+        hour: target.breakfast.hour,
+        minute: target.breakfast.minute,
+        payload: 'meal:breakfast',
+      );
+    } else {
+      await ns.cancelReminder(101);
+    }
+
+    if (target.lunch.enabled) {
+      await ns.scheduleDailyMealReminder(
+        id: 102,
+        title: 'Saatnya Makan Siang! ☀️',
+        body: 'Jaga nutrisi & target kalorimu. Yuk log menu makan siangmu!',
+        hour: target.lunch.hour,
+        minute: target.lunch.minute,
+        payload: 'meal:lunch',
+      );
+    } else {
+      await ns.cancelReminder(102);
+    }
+
+    if (target.dinner.enabled) {
+      await ns.scheduleDailyMealReminder(
+        id: 103,
+        title: 'Waktunya Makan Malam! 🌙',
+        body: 'Lengkapi catatan nutrisi harianmu sebelum istirahat malam ini.',
+        hour: target.dinner.hour,
+        minute: target.dinner.minute,
+        payload: 'meal:dinner',
+      );
+    } else {
+      await ns.cancelReminder(103);
+    }
+  }
+
   Future<void> _loadAndSchedule() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -115,52 +178,7 @@ class MealReminderNotifier extends StateNotifier<MealRemindersState> {
     } catch (_) {}
   }
 
-  Future<void> _syncSchedules() async {
-    final ns = NotificationService.instance;
-    await ns.initialize();
-
-    // ID 101: Breakfast
-    if (state.breakfast.enabled) {
-      await ns.scheduleDailyMealReminder(
-        id: 101,
-        title: 'Waktunya Sarapan Sehat! 🌅',
-        body: 'Jangan lewatkan sarapan. Catat energimu hari ini di Calora.',
-        hour: state.breakfast.hour,
-        minute: state.breakfast.minute,
-        payload: 'meal:breakfast',
-      );
-    } else {
-      await ns.cancelReminder(101);
-    }
-
-    // ID 102: Lunch
-    if (state.lunch.enabled) {
-      await ns.scheduleDailyMealReminder(
-        id: 102,
-        title: 'Saatnya Makan Siang! ☀️',
-        body: 'Jaga nutrisi & target kalorimu. Yuk log menu makan siangmu!',
-        hour: state.lunch.hour,
-        minute: state.lunch.minute,
-        payload: 'meal:lunch',
-      );
-    } else {
-      await ns.cancelReminder(102);
-    }
-
-    // ID 103: Dinner
-    if (state.dinner.enabled) {
-      await ns.scheduleDailyMealReminder(
-        id: 103,
-        title: 'Waktunya Makan Malam! 🌙',
-        body: 'Lengkapi catatan nutrisi harianmu sebelum istirahat malam ini.',
-        hour: state.dinner.hour,
-        minute: state.dinner.minute,
-        payload: 'meal:dinner',
-      );
-    } else {
-      await ns.cancelReminder(103);
-    }
-  }
+  Future<void> _syncSchedules() => _applySchedules(state);
 
   Future<void> toggleReminder(MealReminderKind kind, bool enabled) async {
     switch (kind) {

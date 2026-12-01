@@ -30,6 +30,7 @@ export const foodService = {
         fat_g: food.fat_g,
         category_id: food.category_id || null,
         portion_grams: food.portion_grams || null,
+        barcode: food.barcode || null,
         source: food.source || 'admin_manual',
       })
       .select('*, food_categories(name)')
@@ -56,6 +57,7 @@ export const foodService = {
     if (updates.fat_g !== undefined) updatePayload.fat_g = updates.fat_g;
     if (updates.category_id !== undefined) updatePayload.category_id = updates.category_id || null;
     if (updates.portion_grams !== undefined) updatePayload.portion_grams = updates.portion_grams || null;
+    if (updates.barcode !== undefined) updatePayload.barcode = updates.barcode || null;
     updatePayload.updated_at = new Date().toISOString();
 
     const { data, error } = await supabase

@@ -40,10 +40,12 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
   late Animation<double> _anim;
 
   double _progress = 0.0;
+  late final ValueNotifier<double> _progressNotifier;
   bool _isDragging = false;
   double _dragStartX = 0.0;
   double _dragStartProgress = 0.0;
   int _lastHapticIndex = 0;
+  int? _animTarget;
 
   // Exact metrics matching original Calora _PillBottomNavigation
   static const double _itemGap = 6.0;
@@ -57,6 +59,7 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
   void initState() {
     super.initState();
     _progress = widget.currentIndex.toDouble();
+    _progressNotifier = ValueNotifier<double>(_progress);
     _lastHapticIndex = widget.currentIndex;
 
     _animController = AnimationController(
@@ -69,9 +72,8 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
     );
 
     _animController.addListener(() {
-      setState(() {
-        _progress = _anim.value;
-      });
+      _progress = _anim.value;
+      _progressNotifier.value = _progress;
     });
   }
 
@@ -86,11 +88,18 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
   @override
   void dispose() {
     _animController.dispose();
+    _progressNotifier.dispose();
     super.dispose();
   }
 
   void _animateTo(int targetIndex) {
-    final target = targetIndex.clamp(0, widget.destinations.length - 1).toDouble();
+    final clamped = targetIndex.clamp(0, widget.destinations.length - 1);
+    if (_animTarget == clamped &&
+        (_animController.isAnimating || (_progress - clamped).abs() < 0.001)) {
+      return;
+    }
+    _animTarget = clamped;
+    final target = clamped.toDouble();
     _anim = Tween<double>(begin: _progress, end: target).animate(
       CurvedAnimation(
         parent: _animController,
@@ -166,10 +175,6 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
     // Total bar width: 254 + 14 = 268.0
     const totalBarWidth = totalContentWidth + (_horizontalPadding * 2);
 
-    // Green pill slider position: clamped between 0 and maxP
-    final clampedP = _progress.clamp(0.0, maxP);
-    final pillLeft = clampedP * _step;
-
     return Container(
       width: double.infinity,
       color: Colors.transparent,
@@ -187,6 +192,7 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
             },
             onHorizontalDragStart: (details) {
               _isDragging = true;
+              _animTarget = null;
               _dragStartX = details.localPosition.dx;
               _dragStartProgress = _progress;
               _animController.stop();
@@ -211,9 +217,8 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
                 HapticFeedback.selectionClick();
               }
 
-              setState(() {
-                _progress = rawP;
-              });
+              _progress = rawP;
+              _progressNotifier.value = rawP;
             },
             onHorizontalDragEnd: (details) {
               _isDragging = false;
@@ -232,57 +237,67 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
               _isDragging = false;
               _snapTo(_progress.round());
             },
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : const Color(0xFF1F1F1F),
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                border: isDark
-                    ? Border.all(color: AppColors.darkBorder, width: 1)
-                    : null,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.18),
-                    blurRadius: 22,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Container(
-                width: totalBarWidth,
-                height: 58,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _horizontalPadding,
-                  vertical: _horizontalPadding,
+            child: RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkSurface : const Color(0xFF1F1F1F),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: isDark
+                      ? Border.all(color: AppColors.darkBorder, width: 1)
+                      : null,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.18),
+                      blurRadius: 22,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
                 ),
-                child: SizedBox(
-                  width: totalContentWidth,
-                  height: _tabHeight,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      // ── 1. FLUID SLIDING LIME-GREEN PILL ─────────────────
-                      Positioned(
-                        left: pillLeft,
-                        top: 0,
-                        width: _activeWidth,
-                        height: _tabHeight,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.accent,
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                          ),
-                        ),
-                      ),
+                child: Container(
+                  width: totalBarWidth,
+                  height: 58,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _horizontalPadding,
+                    vertical: _horizontalPadding,
+                  ),
+                  child: SizedBox(
+                    width: totalContentWidth,
+                    height: _tabHeight,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _progressNotifier,
+                      builder: (context, progress, _) {
+                        final clampedP = progress.clamp(0.0, maxP);
+                        final pillLeft = clampedP * _step;
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            // ── 1. FLUID SLIDING LIME-GREEN PILL ─────────────────
+                            Positioned(
+                              left: pillLeft,
+                              top: 0,
+                              width: _activeWidth,
+                              height: _tabHeight,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: AppColors.accent,
+                                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                                ),
+                              ),
+                            ),
 
-                      // ── 2. FOREGROUND TAB ICONS & LABELS ──────────────────
-                      for (int k = 0; k < numDestinations; k++) ...[
-                        _buildTabItem(
-                          k: k,
-                          isDark: isDark,
-                          theme: theme,
-                        ),
-                      ],
-                    ],
+                            // ── 2. FOREGROUND TAB ICONS & LABELS ──────────────────
+                            for (int k = 0; k < numDestinations; k++) ...[
+                              _buildTabItem(
+                                k: k,
+                                progress: progress,
+                                isDark: isDark,
+                                theme: theme,
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -295,15 +310,16 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
 
   Widget _buildTabItem({
     required int k,
+    required double progress,
     required bool isDark,
     required ThemeData theme,
   }) {
     final destination = widget.destinations[k];
-    final left = _tabLeft(k, _progress);
-    final width = _tabWidth(k, _progress);
+    final left = _tabLeft(k, progress);
+    final width = _tabWidth(k, progress);
 
     // Closeness to this tab (1.0 = fully active, 0.0 = inactive)
-    final closeness = (1.0 - (_progress - k).abs()).clamp(0.0, 1.0);
+    final closeness = (1.0 - (progress - k).abs()).clamp(0.0, 1.0);
     final smoothCloseness = Curves.easeOutCubic.transform(closeness);
 
     // Color transition: dark #0F1410 on lime pill, white / secondary on dark track
@@ -341,20 +357,17 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
                     child: Align(
                       widthFactor: smoothCloseness,
                       alignment: Alignment.centerLeft,
-                      child: Opacity(
-                        opacity: smoothCloseness,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 6),
-                          child: Text(
-                            destination.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.clip,
-                            softWrap: false,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: itemColor,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0,
-                            ),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          destination.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          softWrap: false,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: itemColor.withValues(alpha: smoothCloseness),
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0,
                           ),
                         ),
                       ),

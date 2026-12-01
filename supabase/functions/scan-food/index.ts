@@ -5,85 +5,15 @@
 // Zero client credentials: GEMINI_API_KEY is read securely from server-side environment.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
-
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      ...CORS_HEADERS,
-      "Content-Type": "application/json",
-    },
-  });
-}
-
-/**
- * Validates the Authorization header and verifies the caller is an authenticated Supabase user.
- * Returns the authenticated user or null with an appropriate 401 error response.
- */
-async function authenticateUser(req: Request): Promise<{ user: any; errorResponse?: Response }> {
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) {
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.error("Missing SUPABASE_URL or SUPABASE_ANON_KEY environment variables");
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Server configuration error" }, 500),
-    };
-  }
-
-  try {
-    const supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: {
-        headers: { Authorization: authHeader },
-      },
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-
-    const { data: { user }, error } = await supabaseClient.auth.getUser(token);
-
-    if (error || !user) {
-      return {
-        user: null,
-        errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-      };
-    }
-
-    return { user };
-  } catch (err: any) {
-    console.error("Auth verification failed:", err.message);
-    return {
-      user: null,
-      errorResponse: jsonResponse({ error: "Unauthorized" }, 401),
-    };
-  }
-}
+import {
+  CORS_HEADERS,
+  FREE_AI_SCAN_DAILY_LIMIT,
+  authenticateUser,
+  getUtcDayKey,
+  jsonResponse,
+  refundQuotaOnFailure,
+  reserveQuota,
+} from "../_shared/quota.ts";
 
 // Server-side hard limit for incoming image payload: 2 MB
 const MAX_IMAGE_BASE64_BYTES = 2 * 1024 * 1024; // 2,097,152 bytes (~2 MB)
@@ -98,12 +28,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // 1. Enforce authentication first: only authenticated users may use AI scan quota
-  const { user, errorResponse } = await authenticateUser(req);
-  if (errorResponse) {
-    return errorResponse;
+  const { user, supabaseClient, errorResponse } = await authenticateUser(req);
+  if (errorResponse || !supabaseClient) {
+    return errorResponse!;
   }
 
-  // 2. Parse request body
+  // 2. Parse & validate request body BEFORE reserving quota so invalid payloads don't waste quota
   let body: any;
   try {
     body = await req.json();
@@ -117,8 +47,14 @@ Deno.serve(async (req: Request) => {
 
   const rawImage = body.imageBase64 ?? body.image_base64;
   const mimeType = body.mimeType || body.mime_type || "image/jpeg";
+  const scanMode = body.scanMode === "nutrition_label" ? "nutrition_label" : "food_photo";
+  const barcodeHint = typeof body.barcode === "string" && body.barcode.trim().length > 0
+    ? body.barcode.trim()
+    : null;
+  const productHint = typeof body.productHint === "string" && body.productHint.trim().length > 0
+    ? body.productHint.trim()
+    : null;
 
-  // 3. Validate image existence and type
   if (!rawImage) {
     return jsonResponse({ error: "Missing imageBase64 parameter" }, 400);
   }
@@ -127,19 +63,16 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Invalid imageBase64 parameter: expected string" }, 400);
   }
 
-  // 4. Server-side payload size validation: reject payloads exceeding 2 MB before touching Gemini
   if (rawImage.length > MAX_IMAGE_BASE64_BYTES) {
     return jsonResponse({ error: "Image payload too large" }, 413);
   }
 
-  // Strip data url prefix if present
   const cleanBase64 = rawImage.replace(/^data:image\/[a-z]+;base64,/, "");
-
   if (!cleanBase64) {
     return jsonResponse({ error: "Missing imageBase64 parameter" }, 400);
   }
 
-  // 5. Verify Gemini API key is configured
+  // 3. Verify Gemini API key is configured before reserving quota
   const geminiKey = Deno.env.get("GEMINI_API_KEY");
   if (!geminiKey) {
     return jsonResponse(
@@ -147,6 +80,19 @@ Deno.serve(async (req: Request) => {
       500
     );
   }
+
+  // 4. Atomically validate entitlement & reserve Free daily quota
+  const periodKey = getUtcDayKey();
+  const reservation = await reserveQuota(
+    supabaseClient,
+    "scan_food",
+    periodKey,
+    FREE_AI_SCAN_DAILY_LIMIT
+  );
+  if (!reservation.allowed || reservation.errorResponse || !reservation.quota) {
+    return reservation.errorResponse!;
+  }
+  const quota = reservation.quota;
 
   try {
 
@@ -160,7 +106,39 @@ Deno.serve(async (req: Request) => {
       "gemini-3.1-flash-lite-preview",
     ];
 
-    const promptText = `You are a certified clinical nutritionist and food vision AI.
+    const promptText = scanMode === "nutrition_label"
+      ? `You are a certified clinical nutritionist and Indonesian BPOM / global packaging Nutrition Facts OCR AI.
+Read the printed "Informasi Nilai Gizi" (Nutrition Facts) label in the provided packaged food photo with exact precision.
+${productHint ? `Known product context: "${productHint}".` : ""}
+${barcodeHint ? `Scanned barcode: "${barcodeHint}".` : ""}
+Extract values PER SERVING ("per sajian" / "Takaran Saji") exactly as printed on the label (or per 100g/100ml if no serving size is printed):
+1. "foodName": Product name and brand if visible on the packaging (or use the known product context if only the nutrition table is visible; otherwise a concise Indonesian/English packaged product name).
+2. "brand": Brand name if visible, or null.
+3. "portionDescription": Serving description from "Takaran Saji" / "Serving size" (e.g. "1 bungkus", "1 botol", "1 takaran saji").
+4. "portionGrams": Numeric serving weight/volume in grams or ml (number only, e.g. 85 or 200; default 100 if omitted).
+5. "calories": "Energi Total" / Calories per serving in kcal/kkal (integer; convert kJ to kcal by dividing by 4.184 if only kJ is printed).
+6. "proteinG": "Protein" per serving in grams (number).
+7. "carbsG": "Karbohidrat Total" / Total Carbohydrate per serving in grams (number).
+8. "fatG": "Lemak Total" / Total Fat per serving in grams (number).
+9. "category": Best matching category from ["Snacks", "Drinks", "Rice", "Carbs", "Meat", "Protein", "Plant", "Veggies"].
+10. "confidence": Confidence score between 0.0 and 1.0 reflecting label readability.
+11. "ingredients": Recognized ingredients if visible, otherwise [].
+
+Return ONLY a valid JSON object strictly matching this schema:
+{
+  "foodName": string,
+  "brand": string | null,
+  "portionDescription": string,
+  "portionGrams": number,
+  "calories": number,
+  "proteinG": number,
+  "carbsG": number,
+  "fatG": number,
+  "category": string,
+  "confidence": number,
+  "ingredients": string[]
+}`
+      : `You are a certified clinical nutritionist and food vision AI.
 Analyze the provided food photo with high accuracy. Identify:
 1. Primary food or dish name (in English, concise and descriptive).
 2. Estimated portion size description (e.g. "1 medium plate", "1 bowl", "150g portion").
@@ -238,6 +216,7 @@ Return ONLY a valid JSON object strictly matching this schema:
     }
 
     if (!textOutput || !successfulModel) {
+      await refundQuotaOnFailure(user.id, "scan_food", periodKey, quota.isPremium);
       return jsonResponse(
         {
           error: "Gemini Vision API error across available models",
@@ -260,7 +239,10 @@ Return ONLY a valid JSON object strictly matching this schema:
       }
     }
 
-    const foodName = parsedNutrition.foodName || "Recognized Meal";
+    const foodName = parsedNutrition.foodName || productHint || "Recognized Meal";
+    const brandName = typeof parsedNutrition.brand === "string" && parsedNutrition.brand.trim().length > 0
+      ? parsedNutrition.brand.trim()
+      : null;
     const portionGrams = Number(parsedNutrition.portionGrams) || 100;
     const calories = Math.round(Number(parsedNutrition.calories) || 0);
     const proteinG = Math.round((Number(parsedNutrition.proteinG) || 0) * 10) / 10;
@@ -269,21 +251,28 @@ Return ONLY a valid JSON object strictly matching this schema:
     const confidence = Math.min(Math.max(Number(parsedNutrition.confidence) || 0.85, 0.1), 0.99);
     const ingredients = Array.isArray(parsedNutrition.ingredients) ? parsedNutrition.ingredients : [];
     const portionDescription = parsedNutrition.portionDescription || `${portionGrams}g`;
+    const resolvedCategory = scanMode === "nutrition_label" && typeof parsedNutrition.category === "string" && parsedNutrition.category.trim().length > 0
+      ? parsedNutrition.category.trim()
+      : "AI Scan";
 
-    const servingLabel = `${portionDescription} (${portionGrams}g)`;
-    const foodId = `ai_${Date.now()}`;
+    const servingLabel = portionDescription.toLowerCase().includes("g") || portionDescription.toLowerCase().includes("ml")
+      ? portionDescription
+      : `${portionDescription} (${portionGrams}g)`;
+    const foodId = scanMode === "nutrition_label" ? `ai_label_${Date.now()}` : `ai_${Date.now()}`;
 
     const normalizedFood = {
       id: foodId,
       name: foodName,
+      brand: brandName,
+      barcode: barcodeHint,
       servingLabel: servingLabel,
       calories: calories,
       proteinG: proteinG,
       carbsG: carbsG,
       fatG: fatG,
-      category: "AI Scan",
+      category: resolvedCategory,
       portionGrams: portionGrams,
-      source: "ai_scan",
+      source: scanMode === "nutrition_label" ? "ai_label_ocr" : "ai_scan",
       servings: [
         {
           servingId: `${foodId}_s1`,
@@ -308,9 +297,11 @@ Return ONLY a valid JSON object strictly matching this schema:
       provider: "gemini",
       model: successfulModel,
       isSimulator: false,
+      quota,
     });
   } catch (err: any) {
     console.error("Internal scan-food error:", err.message);
+    await refundQuotaOnFailure(user.id, "scan_food", periodKey, quota.isPremium);
     return jsonResponse(
       {
         error: `Food scan failed: ${err.message}`,

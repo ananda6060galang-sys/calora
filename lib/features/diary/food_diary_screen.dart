@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 
 import '../../core/widgets/food_card.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../core/widgets/progress_ring.dart';
 import '../../core/utils/input_validators.dart';
 
@@ -69,6 +70,7 @@ class FoodDiaryScreen extends ConsumerWidget {
     String? meal,
     DateTime? date,
     Food? initialFood,
+    bool popOnBack = false,
   }) {
     showModalBottomSheet(
       context: context,
@@ -79,6 +81,7 @@ class FoodDiaryScreen extends ConsumerWidget {
         ref: ref,
         date: date ?? DateTime.now(),
         initialFood: initialFood,
+        popOnBack: popOnBack,
       ),
     );
   }
@@ -113,6 +116,40 @@ class FoodDiaryScreen extends ConsumerWidget {
           initialMeal: meal,
           date: date ?? DateTime.now(),
         ),
+      ),
+    );
+  }
+
+  /// Static helper to show a unified chooser between AI Food Scanner and Barcode Food Scanner.
+  static void openScanOptionsSheet(
+    BuildContext context, {
+    String? meal,
+    DateTime? date,
+    VoidCallback? onBarcodeTap,
+    VoidCallback? onAiTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (modalCtx) => _ScanOptionsSheet(
+        isDark: isDark,
+        onBarcodeTap: () {
+          Navigator.pop(modalCtx);
+          if (onBarcodeTap != null) {
+            onBarcodeTap();
+          } else {
+            openBarcodeScanner(context, meal: meal, date: date);
+          }
+        },
+        onAiTap: () {
+          Navigator.pop(modalCtx);
+          if (onAiTap != null) {
+            onAiTap();
+          } else {
+            openAiScannerSheet(context, meal: meal, date: date);
+          }
+        },
       ),
     );
   }
@@ -414,6 +451,7 @@ class _FoodDiaryScreenBodyState extends ConsumerState<FoodDiaryScreenBody> {
                               flex: 5,
                               child: Image.asset(
                                 'assets/head.webp',
+                                cacheWidth: 480,
                                 fit: BoxFit.contain,
                               ),
                             ),
@@ -1539,6 +1577,7 @@ class AddFoodSheet extends ConsumerStatefulWidget {
     required this.date,
     this.initialFood,
     this.existingEntry,
+    this.popOnBack = false,
   });
 
   final String? meal;
@@ -1546,6 +1585,7 @@ class AddFoodSheet extends ConsumerStatefulWidget {
   final DateTime date;
   final Food? initialFood;
   final DiaryEntry? existingEntry;
+  final bool popOnBack;
 
   @override
   ConsumerState<AddFoodSheet> createState() => _AddFoodSheetState();
@@ -1704,6 +1744,8 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
       category: baseFood.category,
       portionGrams: totalGrams != null ? (totalGrams / _servings) : null,
       source: baseFood.source,
+      barcode: baseFood.barcode,
+      brand: baseFood.brand,
       servings: baseFood.servings,
     );
 
@@ -1848,12 +1890,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                       Expanded(
                         child: SingleChildScrollView(
                           physics: const ClampingScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(
-                            20,
-                            4,
-                            20,
-                            24 + MediaQuery.viewInsetsOf(sheetInnerCtx).bottom,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2035,6 +2072,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                                   ),
                                 ),
                               ),
+                              const KeyboardInsetSpacer(),
                             ],
                           ),
                         ),
@@ -2199,7 +2237,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     if (_selectedFood != null) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        resizeToAvoidBottomInset: true,
+        resizeToAvoidBottomInset: false,
         body: Align(
           alignment: Alignment.bottomCenter,
           child: Container(
@@ -2221,7 +2259,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: false,
       body: Align(
         alignment: Alignment.bottomCenter,
         child: Container(
@@ -2513,6 +2551,8 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
 
                 // Dynamic Provider Attribution footer
                 _buildProviderAttribution(searchState, isDark),
+
+                const KeyboardInsetSpacer(),
               ],
             ),
           ),
@@ -2522,217 +2562,32 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   }
 
   void _openScanOptions(BuildContext context, bool isDark) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (modalCtx) => Container(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          14,
-          24,
-          MediaQuery.of(modalCtx).padding.bottom + 24,
-        ),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkBg : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : const Color(0xFFF0F1F3),
-            width: 1,
+    FoodDiaryScreen.openScanOptionsSheet(
+      context,
+      meal: _selectedMeal,
+      date: widget.date,
+      onBarcodeTap: () async {
+        final scannedFood = await Navigator.of(context).push<Food>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => BarcodeScannerScreen(
+              meal: _selectedMeal,
+              date: widget.date,
+            ),
           ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 18),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkBorder : const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            Text(
-              'diary.scanFood'.tr(),
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: isDark
-                    ? AppColors.darkTextPrimary
-                    : AppColors.lightTextPrimary,
-                letterSpacing: -0.2,
-              ),
-            ),
-            const SizedBox(height: 18),
-
-            // Option 1: Scan Barcode (Packaged food)
-            InkWell(
-              onTap: () async {
-                Navigator.pop(modalCtx);
-                final scannedFood = await Navigator.of(context).push<Food>(
-                  MaterialPageRoute(
-                    fullscreenDialog: true,
-                    builder: (_) => BarcodeScannerScreen(
-                      meal: _selectedMeal,
-                      date: widget.date,
-                    ),
-                  ),
-                );
-                if (scannedFood != null && mounted) {
-                  _onSelectFood(scannedFood);
-                }
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.darkSurface
-                            : const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.qr_code_scanner_rounded,
-                        size: 22,
-                        color: isDark
-                            ? AppColors.darkTextPrimary
-                            : AppColors.lightTextPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'diary.scanBarcode'.tr(),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? AppColors.darkTextPrimary
-                                  : AppColors.lightTextPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'diary.packagedFood'.tr(),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w400,
-                              color: isDark
-                                  ? AppColors.darkTextTertiary
-                                  : AppColors.lightTextTertiary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: isDark
-                          ? AppColors.darkTextTertiary
-                          : AppColors.lightTextTertiary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Divider(
-              height: 1,
-              thickness: 0.5,
-              color: isDark
-                  ? AppColors.darkBorder
-                  : const Color(0xFFF0F1F3),
-            ),
-            const SizedBox(height: 4),
-
-            // Option 2: Scan with AI (Meals & dishes)
-            InkWell(
-              onTap: () {
-                Navigator.pop(modalCtx); // Close options modal
-                Navigator.pop(context); // Close add food sheet
-                FoodDiaryScreen.openAiScannerSheet(
-                  context,
-                  meal: _selectedMeal,
-                  date: widget.date,
-                );
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.darkSurface
-                            : const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.camera_alt_rounded,
-                        size: 22,
-                        color: isDark
-                            ? AppColors.darkTextPrimary
-                            : AppColors.lightTextPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'diary.scanAi'.tr(),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? AppColors.darkTextPrimary
-                                  : AppColors.lightTextPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'diary.mealsDishes'.tr(),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w400,
-                              color: isDark
-                                  ? AppColors.darkTextTertiary
-                                  : AppColors.lightTextTertiary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: isDark
-                          ? AppColors.darkTextTertiary
-                          : AppColors.lightTextTertiary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+        );
+        if (scannedFood != null && mounted) {
+          _onSelectFood(scannedFood);
+        }
+      },
+      onAiTap: () {
+        Navigator.pop(context); // Close add food sheet
+        FoodDiaryScreen.openAiScannerSheet(
+          context,
+          meal: _selectedMeal,
+          date: widget.date,
+        );
+      },
     );
   }
 
@@ -3258,7 +3113,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
             children: [
               IconButton(
                 icon: Icon(
-                  widget.existingEntry != null
+                  (widget.existingEntry != null || widget.popOnBack)
                       ? Icons.close_rounded
                       : Icons.arrow_back_rounded,
                   size: 22,
@@ -3267,7 +3122,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                       : AppColors.lightTextPrimary,
                 ),
                 onPressed: () {
-                  if (widget.existingEntry != null) {
+                  if (widget.existingEntry != null || widget.popOnBack) {
                     Navigator.of(context).pop();
                   } else {
                     setState(() {
@@ -4610,4 +4465,170 @@ class _StickyDiarySearchBarDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.child != child;
   }
 }
+
+/// Reusable bottom sheet presenting the two food scanning modes:
+/// Barcode Food Scanner and AI Food Scanner.
+class _ScanOptionsSheet extends StatelessWidget {
+  const _ScanOptionsSheet({
+    required this.isDark,
+    required this.onBarcodeTap,
+    required this.onAiTap,
+  });
+
+  final bool isDark;
+  final VoidCallback onBarcodeTap;
+  final VoidCallback onAiTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        24,
+        14,
+        24,
+        MediaQuery.paddingOf(context).bottom + 24,
+      ),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkBg : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : const Color(0xFFF0F1F3),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 18),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkBorder : const Color(0xFFE5E7EB),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          Text(
+            'diary.scanFood'.tr(),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: isDark
+                  ? AppColors.darkTextPrimary
+                  : AppColors.lightTextPrimary,
+              letterSpacing: -0.2,
+            ),
+          ),
+          const SizedBox(height: 18),
+          _ScanOptionTile(
+            icon: Icons.camera_alt_rounded,
+            title: 'diary.scanAi'.tr(),
+            subtitle: 'diary.mealsDishes'.tr(),
+            isDark: isDark,
+            onTap: onAiTap,
+          ),
+          const SizedBox(height: 4),
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: isDark ? AppColors.darkBorder : const Color(0xFFF0F1F3),
+          ),
+          const SizedBox(height: 4),
+          _ScanOptionTile(
+            icon: Icons.qr_code_scanner_rounded,
+            title: 'diary.scanBarcode'.tr(),
+            subtitle: 'diary.packagedFood'.tr(),
+            isDark: isDark,
+            onTap: onBarcodeTap,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScanOptionTile extends StatelessWidget {
+  const _ScanOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkSurface : const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                icon,
+                size: 22,
+                color: isDark
+                    ? AppColors.darkTextPrimary
+                    : AppColors.lightTextPrimary,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? AppColors.darkTextPrimary
+                          : AppColors.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      color: isDark
+                          ? AppColors.darkTextTertiary
+                          : AppColors.lightTextTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: isDark
+                  ? AppColors.darkTextTertiary
+                  : AppColors.lightTextTertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 

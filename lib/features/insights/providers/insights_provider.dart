@@ -6,10 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/ai_insights_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../models/ai_quota.dart';
 import '../../../models/food.dart';
 import '../../../models/user_profile.dart';
 import '../../dashboard/providers/profile_provider.dart';
 import '../../diary/providers/diary_provider.dart';
+import '../../premium/providers/entitlement_provider.dart';
 import '../models/insights_state.dart';
 
 final aiInsightsServiceProvider = Provider<AiInsightsService>((ref) {
@@ -18,14 +20,21 @@ final aiInsightsServiceProvider = Provider<AiInsightsService>((ref) {
 
 final insightsProvider =
     StateNotifierProvider<InsightsNotifier, InsightsState>((ref) {
-  final profile = ref.watch(userProfileProvider);
-  final diaryEntries = ref.watch(diaryProvider);
   final aiService = ref.watch(aiInsightsServiceProvider);
-  return InsightsNotifier(
-    profile: profile,
-    diaryEntries: diaryEntries,
+  final notifier = InsightsNotifier(
+    profile: ref.read(userProfileProvider),
+    diaryEntries: ref.read(diaryProvider),
     aiService: aiService,
+    onQuotaUpdated: (quota) =>
+        ref.read(quotaProvider.notifier).applyServerQuota(quota),
   );
+  ref.listen<UserProfile>(userProfileProvider, (_, next) {
+    notifier.syncInputs(profile: next);
+  });
+  ref.listen<List<DiaryEntry>>(diaryProvider, (_, next) {
+    notifier.syncInputs(diaryEntries: next);
+  });
+  return notifier;
 });
 
 class InsightsNotifier extends StateNotifier<InsightsState> {
@@ -33,9 +42,11 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
     required UserProfile profile,
     required List<DiaryEntry> diaryEntries,
     required AiInsightsService aiService,
+    void Function(FeatureQuota quota)? onQuotaUpdated,
   })  : _profile = profile,
         _diaryEntries = diaryEntries,
         _aiService = aiService,
+        _onQuotaUpdated = onQuotaUpdated,
         super(_calculateState(
           profile: profile,
           diaryEntries: diaryEntries,
@@ -46,13 +57,42 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
     _initAiReport();
   }
 
-  final UserProfile _profile;
-  final List<DiaryEntry> _diaryEntries;
+  UserProfile _profile;
+  List<DiaryEntry> _diaryEntries;
   final AiInsightsService _aiService;
+  final void Function(FeatureQuota quota)? _onQuotaUpdated;
+
+  /// Recalculates numeric insight metrics when profile or diary entries change
+  /// without tearing down [InsightsNotifier] or re-running [_initAiReport].
+  void syncInputs({
+    UserProfile? profile,
+    List<DiaryEntry>? diaryEntries,
+  }) {
+    if (profile != null) _profile = profile;
+    if (diaryEntries != null) _diaryEntries = diaryEntries;
+    final current = state;
+    final updated = _calculateState(
+      profile: _profile,
+      diaryEntries: _diaryEntries,
+      isDemoMode: current.isDemoMode,
+      forceEmpty: current.isEmpty && !current.isDemoMode && _diaryEntries.isEmpty,
+    );
+    state = updated.copyWith(
+      period: current.period,
+      aiReport: current.aiReport,
+      isLoadingAiReport: current.isLoadingAiReport,
+      aiReportError: current.aiReportError,
+      aiReportErrorType: current.aiReportErrorType,
+    );
+  }
 
   Future<void> _initAiReport() async {
-    final userId = Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
+    String userId = 'anonymous';
+    try {
+      userId = Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
+    } catch (_) {}
     final cached = await _aiService.getCachedReport(userId);
+    if (!mounted) return;
     if (cached != null) {
       state = state.copyWith(aiReport: cached);
     } else {
@@ -60,11 +100,15 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
     }
   }
 
-  Future<void> fetchAiReport({
+  Future<AiInsightErrorType> fetchAiReport({
     bool forceRefresh = false,
     String locale = 'id',
   }) async {
-    state = state.copyWith(isLoadingAiReport: true, aiReportError: null);
+    state = state.copyWith(
+      isLoadingAiReport: true,
+      aiReportError: null,
+      aiReportErrorType: AiInsightErrorType.none,
+    );
     try {
       final now = DateTime.now();
       final sevenDaysAgo = now.subtract(const Duration(days: 7));
@@ -104,7 +148,7 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
         'snack': totalMealCals > 0 ? ((snackCals / totalMealCals) * 100).round() : 10,
       };
 
-      final report = await _aiService.getOrGenerateReport(
+      final res = await _aiService.fetchReportDetailed(
         profile: _profile,
         avgCalories: state.averageCalories,
         avgProtein: state.protein.currentG,
@@ -119,16 +163,24 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
         forceRefresh: forceRefresh,
       );
 
+      if (res.quota != null) {
+        _onQuotaUpdated?.call(res.quota!);
+      }
+
       state = state.copyWith(
-        aiReport: report,
+        aiReport: res.report ?? state.aiReport,
         isLoadingAiReport: false,
-        aiReportError: null,
+        aiReportError: res.errorMessage,
+        aiReportErrorType: res.errorType,
       );
+      return res.errorType;
     } catch (e) {
       state = state.copyWith(
         isLoadingAiReport: false,
         aiReportError: e.toString(),
+        aiReportErrorType: AiInsightErrorType.network,
       );
+      return AiInsightErrorType.network;
     }
   }
 

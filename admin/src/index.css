@@ -3,25 +3,25 @@
 @tailwind utilities;
 
 :root {
-  /* Calora Design Tokens (Source of Truth) */
+  /* Calora Design Tokens (Figma Palette) */
   --calora-accent: #B8FF3B;
   --calora-accent-hover: #A6E832;
   --calora-accent-soft: rgba(184, 255, 59, 0.15);
-  --calora-dark: #0B120C;
-  --calora-dark-surface: #111813;
-  --calora-dark-card: #151E17;
+  --calora-dark: #0B1B10;
+  --calora-dark-surface: #0F1410;
+  --calora-dark-card: #181E19;
   --calora-dark-border: rgba(255, 255, 255, 0.08);
 
-  --calora-canvas: #F4F6F2;
+  --calora-canvas: #FAFAF8;
   --calora-card: #FFFFFF;
-  --calora-card-border: transparent;
-  --calora-card-shadow: 0 1px 2px rgba(11, 18, 12, 0.04), 0 12px 32px rgba(11, 18, 12, 0.05);
-  --calora-card-hover-shadow: 0 2px 4px rgba(11, 18, 12, 0.06), 0 16px 40px rgba(11, 18, 12, 0.08);
+  --calora-card-border: #E3EAE5;
+  --calora-card-shadow: 0 1px 2px rgba(11, 27, 16, 0.04), 0 10px 28px rgba(11, 27, 16, 0.04);
+  --calora-card-hover-shadow: 0 2px 4px rgba(11, 27, 16, 0.06), 0 14px 34px rgba(11, 27, 16, 0.07);
 
-  --calora-mint-tint: #F0F7F2;
-  --calora-mint-badge: #EBF7EA;
-  --calora-mint-text: #16A34A;
-  --calora-mint-border: rgba(22, 163, 74, 0.12);
+  --calora-mint-tint: #EDF4ED;
+  --calora-mint-badge: #DCFCE7;
+  --calora-mint-text: #166534;
+  --calora-mint-border: rgba(22, 163, 74, 0.14);
 
   /* Centralized scrollbar dimensions & colors */
   --scrollbar-width: 5px;
@@ -36,9 +36,9 @@
 }
 
 .dark {
-  --calora-canvas: #0B120C;
-  --calora-card: #141C16;
-  --calora-card-border: rgba(255, 255, 255, 0.07);
+  --calora-canvas: #0F1410;
+  --calora-card: #181E19;
+  --calora-card-border: #2A342B;
   --calora-card-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.4);
   --calora-card-hover-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.6);
 
@@ -54,7 +54,7 @@
   }
 
   body {
-    @apply font-sans antialiased text-[#111111] bg-[#F4F6F2] dark:bg-[#0B120C] dark:text-[#F3F5EF] selection:bg-[#B8FF3B] selection:text-[#0C2417];
+    @apply font-sans antialiased text-[#111813] bg-[#FAFAF8] dark:bg-[#0F1410] dark:text-[#F3F5EF] selection:bg-[#B8FF3B] selection:text-[#0C2417];
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb-light) transparent;
   }
@@ -97,11 +97,11 @@
   }
 }
 
-/* Industrial-Professional Crisp Motion (200-450ms, cubic-bezier(0.22, 1, 0.36, 1)) */
-@keyframes cellReveal {
+/* Smooth Calora Motion System (cubic-bezier(0.22, 1, 0.36, 1)) */
+@keyframes fadeInSoft {
   0% {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   100% {
     opacity: 1;
@@ -109,18 +109,20 @@
   }
 }
 
-@keyframes lineFadeIn {
+@keyframes cellReveal {
   0% {
     opacity: 0;
+    transform: translateY(6px);
   }
   100% {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
 @keyframes barGrowUp {
   0% {
-    transform: scaleY(0);
+    transform: scaleY(0.08);
     opacity: 0;
   }
   100% {
@@ -129,14 +131,47 @@
   }
 }
 
-@keyframes popTooltip {
+@keyframes barFillX {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes svgStrokeDraw {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: var(--target-offset, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes polygonReveal {
   0% {
     opacity: 0;
-    transform: translate(-50%, 4px);
+    transform: scale(0.92);
   }
   100% {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes popBadge {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -146,46 +181,78 @@
     transform: scale(1);
   }
   50% {
-    opacity: 0.35;
+    opacity: 0.45;
     transform: scale(0.85);
   }
 }
 
-/* ── PHASE 5: AEUX GLOBAL CLEAN SOFT-CARD STYLES ───────────────── */
 .shadow-soft {
-  box-shadow: 0 1px 2px rgba(11, 18, 12, 0.04), 0 12px 32px rgba(11, 18, 12, 0.05);
+  box-shadow: 0 1px 2px rgba(11, 18, 12, 0.04), 0 10px 28px rgba(11, 18, 12, 0.04);
 }
 .dark .shadow-soft {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.4);
 }
 
 .hover-card-lift {
-  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 240ms ease;
 }
 .hover-card-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 2px 4px rgba(11, 18, 12, 0.06), 0 16px 40px rgba(11, 18, 12, 0.08);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(11, 18, 12, 0.05), 0 14px 32px rgba(11, 18, 12, 0.06);
 }
 .dark .hover-card-lift:hover {
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), 0 14px 32px rgba(0, 0, 0, 0.5);
 }
 
-@keyframes cardStaggerUp {
-  0% {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.animate-fade-in {
+  animation: fadeInSoft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-card-rise {
-  animation: cardStaggerUp 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  /* Calm MOTION 1: subtle opacity settle without stacked layout bounce */
+  animation: fadeInSoft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Stagger Delays (60ms steps) */
+.animate-row-in {
+  animation: cellReveal 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-bar-grow {
+  transform-origin: bottom;
+  animation: barGrowUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-bar-fill-x {
+  transform-origin: left;
+  animation: barFillX 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-svg-draw {
+  stroke-dasharray: 100;
+  animation: svgStrokeDraw 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-polygon-in {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: polygonReveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.svg-facet {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.animate-pop-tooltip {
+  animation: popBadge 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-live-pulse {
+  /* Antislop R-19: no endless loop animations */
+}
+
+/* Stagger Delays */
 .stagger-1 { animation-delay: 0ms; }
 .stagger-2 { animation-delay: 60ms; }
 .stagger-3 { animation-delay: 120ms; }
@@ -207,9 +274,13 @@
 
 /* Reduced Motion Override */
 @media (prefers-reduced-motion: reduce) {
-  .animate-cell-reveal,
-  .animate-fade-in-quick,
+  .animate-fade-in,
+  .animate-card-rise,
+  .animate-row-in,
   .animate-bar-grow,
+  .animate-bar-fill-x,
+  .animate-svg-draw,
+  .animate-polygon-in,
   .animate-pop-tooltip,
   .animate-live-pulse {
     animation: none !important;

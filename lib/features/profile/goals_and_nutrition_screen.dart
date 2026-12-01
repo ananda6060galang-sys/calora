@@ -10,6 +10,7 @@ import '../../core/theme/app_shadows.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/input_validators.dart';
 import '../../core/utils/nutrition_calculator.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../models/user_profile.dart';
 import '../../models/weight_log.dart';
 import '../auth/providers/auth_provider.dart';
@@ -1435,12 +1436,7 @@ class _AdjustPlanSheetState extends ConsumerState<_AdjustPlanSheet> {
             Expanded(
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  16,
-                  20,
-                  24 + MediaQuery.viewInsetsOf(context).bottom,
-                ),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1738,6 +1734,7 @@ class _AdjustPlanSheetState extends ConsumerState<_AdjustPlanSheet> {
                               ),
                       ),
                     ),
+                    const KeyboardInsetSpacer(),
                   ],
                 ),
               ),
@@ -1911,12 +1908,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
             Expanded(
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  20,
-                  20,
-                  24 + MediaQuery.viewInsetsOf(context).bottom,
-                ),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                 child: Column(
                   children: [
                     // Big Weight Stepper Display
@@ -2144,6 +2136,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
                               ),
                       ),
                     ),
+                    const KeyboardInsetSpacer(),
                   ],
                 ),
               ),

@@ -251,6 +251,7 @@ function normalizeUsdaFood(item: any): any {
   const brandOwner = item.brandOwner || item.brandName ? String(item.brandOwner || item.brandName) : null;
 
   let calories = 0;
+  let energyKjFallback = 0;
   let protein = 0;
   let carbs = 0;
   let fat = 0;
@@ -258,10 +259,16 @@ function normalizeUsdaFood(item: any): any {
   const nutrients = item.foodNutrients || [];
   for (const n of nutrients) {
     const name = String(n.nutrientName || n.nutrient?.name || "").toLowerCase();
+    const unit = String(n.unitName || n.nutrient?.unitName || "").toUpperCase();
+    const number = String(n.nutrientNumber || n.nutrient?.number || "");
     const val = parseNum(n.value ?? n.amount, 0);
 
-    if (name.includes("energy") && (n.unitName === "KCAL" || n.nutrient?.unitName === "kcal" || !calories)) {
-      calories = Math.round(val);
+    if (name.includes("energy")) {
+      if (unit === "KCAL" || number === "208") {
+        calories = Math.round(val);
+      } else if ((unit === "KJ" || number === "268") && val > 0 && energyKjFallback === 0) {
+        energyKjFallback = Math.round(val / 4.184);
+      }
     } else if (name.startsWith("protein")) {
       protein = Math.round(val * 10) / 10;
     } else if (name.includes("carbohydrate")) {
@@ -269,6 +276,9 @@ function normalizeUsdaFood(item: any): any {
     } else if (name.includes("total lipid") || name === "fat") {
       fat = Math.round(val * 10) / 10;
     }
+  }
+  if (calories === 0 && energyKjFallback > 0) {
+    calories = energyKjFallback;
   }
 
   const servingSize = parseNum(item.servingSize, 0);
@@ -534,11 +544,16 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Missing 'barcode' parameter" }, 400);
       }
 
+      const cleanBarcode = barcode.replace(/\D/g, "");
+      const gtin13 = cleanBarcode.length > 0 && cleanBarcode.length < 13
+        ? cleanBarcode.padStart(13, "0")
+        : cleanBarcode;
+
       // Step 1: Query USDA FoodData Central by GTIN/UPC barcode
       try {
         const apiKey = Deno.env.get("USDA_API_KEY") || "DEMO_KEY";
         const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
-        url.searchParams.set("query", barcode);
+        url.searchParams.set("query", cleanBarcode || barcode);
         url.searchParams.set("dataType", "Branded");
         url.searchParams.set("pageSize", "5");
         url.searchParams.set("api_key", apiKey);
@@ -551,72 +566,123 @@ Deno.serve(async (req: Request) => {
           const data = await res.json();
           const foods = data.foods || [];
           if (foods.length > 0) {
-            const cleanBarcode = barcode.replace(/\D/g, "");
             const match = foods.find((f: any) => {
               const upc = String(f.gtinUpc || "").replace(/\D/g, "");
-              return upc === cleanBarcode || upc.endsWith(cleanBarcode) || cleanBarcode.endsWith(upc);
-            }) || foods[0];
-
-            return jsonResponse({
-              food: normalizeUsdaFood(match),
-              source: "usda",
-              attribution: "Data provided by USDA FoodData Central (fdc.nal.usda.gov)",
+              if (!upc) return false;
+              return upc === cleanBarcode ||
+                upc === gtin13 ||
+                upc.replace(/^0+/, "") === cleanBarcode.replace(/^0+/, "");
             });
-          }
-        }
-      } catch (err: any) {
-        console.warn("USDA barcode search error:", err.message);
-      }
 
-      // Step 2: Query FatSecret food.find_id_for_barcode
-      try {
-        const token = await getFatSecretToken();
-        const params = new URLSearchParams({
-          method: "food.find_id_for_barcode",
-          barcode: barcode,
-          format: "json",
-        });
-
-        const fsRes = await fetch("https://platform.fatsecret.com/rest/server.api", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: params.toString(),
-        });
-
-        if (fsRes.ok) {
-          const fsData = await fsRes.json();
-          const foodId = fsData.food_id?.value || fsData.food_id;
-          if (foodId) {
-            const detailParams = new URLSearchParams({
-              method: "food.get.v2",
-              food_id: String(foodId),
-              format: "json",
-            });
-            const detailRes = await fetch("https://platform.fatsecret.com/rest/server.api", {
-              method: "POST",
-              headers: {
-                "Authorization": `Bearer ${token}`,
-                "Content-Type": "application/x-www-form-urlencoded",
-              },
-              body: detailParams.toString(),
-            });
-            if (detailRes.ok) {
-              const detailData = await detailRes.json();
-              if (detailData.food && !detailData.error) {
+            if (match) {
+              const normalized = normalizeUsdaFood(match);
+              const hasNutrition =
+                normalized.calories > 0 ||
+                normalized.proteinG > 0 ||
+                normalized.carbsG > 0 ||
+                normalized.fatG > 0;
+              if (hasNutrition) {
                 return jsonResponse({
-                  food: normalizeFatSecretFood(detailData.food),
-                  source: "fatsecret",
-                  attribution: "Powered by fatsecret nutrition API (www.fatsecret.com)",
+                  food: normalized,
+                  source: "usda",
+                  attribution: "Data provided by USDA FoodData Central (fdc.nal.usda.gov)",
                 });
               }
             }
           }
         }
       } catch (err: any) {
-        console.warn("FatSecret barcode search error:", err.message);
+        console.warn("USDA barcode search error:", err.message);
+      }
+
+      // Step 2: FatSecret barcode lookup requires the Premier/Barcode scope
+      // (unavailable on Basic free accounts). Only invoke if explicitly enabled.
+      const fatSecretBarcodeEnabled =
+        Deno.env.get("FATSECRET_BARCODE_ENABLED") === "true" &&
+        Boolean(Deno.env.get("FATSECRET_CLIENT_ID")) &&
+        Boolean(Deno.env.get("FATSECRET_CLIENT_SECRET"));
+
+      if (fatSecretBarcodeEnabled) {
+        try {
+          const clientId = Deno.env.get("FATSECRET_CLIENT_ID")!;
+          const clientSecret = Deno.env.get("FATSECRET_CLIENT_SECRET")!;
+          const credentials = btoa(`${clientId}:${clientSecret}`);
+          const tokenBody = new URLSearchParams({
+            grant_type: "client_credentials",
+            scope: Deno.env.get("FATSECRET_BARCODE_SCOPE") || "premier barcode",
+          });
+
+          const tokenRes = await fetch("https://oauth.fatsecret.com/connect/token", {
+            method: "POST",
+            headers: {
+              "Authorization": `Basic ${credentials}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: tokenBody.toString(),
+          });
+
+          if (tokenRes.ok) {
+            const tokenData = await tokenRes.json();
+            const token = tokenData.access_token;
+            if (token) {
+              const region = Deno.env.get("FATSECRET_REGION") || "ID";
+              const params = new URLSearchParams({
+                method: "food.find_id_for_barcode",
+                barcode: gtin13 || barcode,
+                region,
+                format: "json",
+              });
+
+              const fsRes = await fetch("https://platform.fatsecret.com/rest/server.api", {
+                method: "POST",
+                headers: {
+                  "Authorization": `Bearer ${token}`,
+                  "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: params.toString(),
+              });
+
+              if (fsRes.ok) {
+                const fsData = await fsRes.json();
+                if (fsData.error) {
+                  console.warn("FatSecret barcode API error:", fsData.error.code, fsData.error.message);
+                } else {
+                  const foodId = fsData.food_id?.value || fsData.food_id;
+                  if (foodId) {
+                    const detailParams = new URLSearchParams({
+                      method: "food.get.v2",
+                      food_id: String(foodId),
+                      region,
+                      format: "json",
+                    });
+                    const detailRes = await fetch("https://platform.fatsecret.com/rest/server.api", {
+                      method: "POST",
+                      headers: {
+                        "Authorization": `Bearer ${token}`,
+                        "Content-Type": "application/x-www-form-urlencoded",
+                      },
+                      body: detailParams.toString(),
+                    });
+                    if (detailRes.ok) {
+                      const detailData = await detailRes.json();
+                      if (detailData.food && !detailData.error) {
+                        return jsonResponse({
+                          food: normalizeFatSecretFood(detailData.food),
+                          source: "fatsecret",
+                          attribution: "Powered by fatsecret nutrition API (www.fatsecret.com)",
+                        });
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            console.warn("FatSecret barcode token rejected:", tokenRes.status);
+          }
+        } catch (err: any) {
+          console.warn("FatSecret barcode search error:", err.message);
+        }
       }
 
       return jsonResponse({ food: null, error: "Food not found for barcode" }, 404);

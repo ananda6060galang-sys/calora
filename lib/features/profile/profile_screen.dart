@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_shadows.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/calora_avatar.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../core/widgets/language_toggle_pill.dart';
 import '../../core/utils/input_validators.dart';
 import '../../models/food_request.dart';
@@ -24,6 +25,7 @@ import 'goals_and_nutrition_screen.dart';
 import 'personal_information_screen.dart';
 import 'providers/weight_log_provider.dart';
 import 'settings_screen.dart';
+import 'widgets/profile_photo_sheet.dart';
 import 'widgets/weight_journey_chart.dart';
 
 /// Redesigned Calora Profile Screen.
@@ -41,6 +43,20 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   late final ScrollController _scrollController;
+  bool _isUploadingPhoto = false;
+
+  void _openChangeAvatar() {
+    if (_isUploadingPhoto) return;
+    ProfilePhotoSheet.show(
+      context,
+      ref,
+      onUploadingChanged: (loading) {
+        if (mounted) {
+          setState(() => _isUploadingPhoto = loading);
+        }
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -86,108 +102,120 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // ── 1. TOP BANNER & OVERLAPPING AVATAR ─────────────────────
-            Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.topCenter,
-              children: [
-                // Organic Curved Banner Background Image
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(32),
-                  ),
-                  child: Container(
+            SizedBox(
+              height: 240, // 195 banner + 39 avatar overlap + 6 bottom clearance for pencil hit-test
+              width: double.infinity,
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  // Organic Curved Banner Background Image
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
                     height: 195,
-                    width: double.infinity,
-                    color: const Color(0xFFC7F464),
-                    child: Image.asset(
-                      'assets/profile-banner.png',
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
-                      width: double.infinity,
-                      height: 195,
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(32),
+                      ),
+                      child: Container(
+                        color: const Color(0xFFC7F464),
+                        child: Image.asset(
+                          'assets/profile-banner.png',
+                          cacheHeight: 540,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
+                          width: double.infinity,
+                          height: 195,
+                        ),
+                      ),
                     ),
                   ),
-                ),
 
-                // Overlapping Circular Avatar
-                Positioned(
-                  bottom: -39,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(3.5),
-                        decoration: BoxDecoration(
-                          color: surfaceColor,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.35 : 0.08,
-                              ),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openEditProfile(context, profile),
-                          child: CaloraAvatar(
-                            avatarUrl: profile.avatarUrl,
-                            displayName: displayName,
-                            size: 78,
-                            isDark: isDark,
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        right: 0,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openEditProfile(context, profile),
-                          child: Container(
-                            width: 25,
-                            height: 25,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.darkSurfaceAlt
-                                  : Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: dividerColor,
-                                width: 1.2,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.35 : 0.08,
-                                  ),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
+                  // Overlapping Circular Avatar (strictly inside 240px hit-test bounds)
+                  Positioned(
+                    bottom: 6,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3.5),
+                          decoration: BoxDecoration(
+                            color: surfaceColor,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.35 : 0.08,
                                 ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.edit_rounded,
-                              size: 12,
-                              color: isDark
-                                  ? AppColors.accent
-                                  : const Color(0xFF2E6319),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _openChangeAvatar,
+                            child: CaloraAvatar(
+                              avatarUrl: profile.avatarUrl,
+                              displayName: displayName,
+                              size: 78,
+                              isDark: isDark,
+                              isUploading: _isUploadingPhoto,
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                        Positioned(
+                          bottom: -4,
+                          right: -4,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _openChangeAvatar,
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Container(
+                                width: 25,
+                                height: 25,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? AppColors.darkSurfaceAlt
+                                      : Colors.white,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: dividerColor,
+                                    width: 1.2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.35 : 0.08,
+                                      ),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  Icons.edit_rounded,
+                                  size: 12,
+                                  color: isDark
+                                      ? AppColors.accent
+                                      : const Color(0xFF2E6319),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
 
-            // Vertical Offset for lower half of overlapping avatar
-            const SizedBox(height: 48),
+            // Spacing below avatar (matches prior 195 + 48 layout)
+            const SizedBox(height: 3),
 
             // ── 2. USER PROFILE DETAILS ────────────────────────────────
             Center(
@@ -197,56 +225,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Text(
-                        displayName,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: textPrimary,
-                          letterSpacing: -0.3,
+                      Flexible(
+                        child: Text(
+                          displayName,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: textPrimary,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                       if (profile.isPremium) ...[
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF98E500),
-                            borderRadius: BorderRadius.circular(10),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF98E500).withValues(alpha: 0.35),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.bolt_rounded,
-                                size: 12,
-                                color: Color(0xFF141713),
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                'PRO',
-                                style: GoogleFonts.inter(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF141713),
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
+                        CaloraProBadge(
+                          isDark: isDark,
+                          onTap: () => PremiumPaywallScreen.show(context),
                         ),
                       ],
                     ],
@@ -294,113 +291,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
 
-                  // ── Calora Pro Upgrade Banner (if not premium) ───────
-                  if (!profile.isPremium) ...[
-                    const SizedBox(height: 16),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => PremiumPaywallScreen.show(context),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF182010), Color(0xFF2A3A1B)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xFF98E500).withValues(alpha: 0.35),
-                              width: 1.0,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.12),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF98E500),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(
-                                  Icons.star_rounded,
-                                  color: Color(0xFF141713),
-                                  size: 24,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Text(
-                                          'Calora Pro',
-                                          style: GoogleFonts.inter(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 1.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF98E500).withValues(alpha: 0.2),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            '7 Hari Gratis',
-                                            style: GoogleFonts.inter(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: const Color(0xFF98E500),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Akses AI Scanner & analitik nutrisi tanpa batas',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w400,
-                                        color: const Color(0xFFC7DE98),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                color: Color(0xFF98E500),
-                                size: 14,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -1310,12 +1200,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
         return Container(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            MediaQuery.viewInsetsOf(sheetContext).bottom + 24,
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           decoration: BoxDecoration(
             color: surfaceColor,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -1473,12 +1358,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
       constraints: BoxConstraints(
         maxHeight: size.height * 0.88,
       ),
-      padding: EdgeInsets.fromLTRB(
-        22,
-        12,
-        22,
-        MediaQuery.viewInsetsOf(context).bottom + 24,
-      ),
+      padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -1904,8 +1784,83 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
               ),
             ),
           ),
+          const KeyboardInsetSpacer(),
         ],
       ),
     );
   }
 }
+
+/// Refined Calora Pro badge paired beside the user's profile name.
+///
+/// Uses Calora's obsidian + chartreuse check motif from the membership card
+/// with clean contrast and hairline structure (no blur glow or bolt icon).
+class CaloraProBadge extends StatelessWidget {
+  const CaloraProBadge({
+    super.key,
+    required this.isDark,
+    this.onTap,
+  });
+
+  final bool isDark;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = isDark ? const Color(0xFF1E261F) : const Color(0xFF141713);
+    final borderColor = isDark
+        ? AppColors.accent.withValues(alpha: 0.45)
+        : const Color(0xFF2A3128);
+
+    return Semantics(
+      button: onTap != null,
+      label: 'premium.proBadgeSemantics'.tr(),
+      child: Material(
+        color: bgColor,
+        shape: StadiumBorder(
+          side: BorderSide(color: borderColor, width: 1.0),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 13,
+                  height: 13,
+                  decoration: const BoxDecoration(
+                    color: AppColors.accent,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.check_rounded,
+                    size: 9.5,
+                    color: Color(0xFF0F1410),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'premium.proBadgeLabel'.tr(),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: GoogleFonts.inter(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.65,
+                    height: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

@@ -105,10 +105,46 @@ final diaryProvider = StateNotifierProvider<DiaryNotifier, List<DiaryEntry>>(
   },
 );
 
+final diaryByDateMapProvider = Provider<Map<DateTime, List<DiaryEntry>>>((ref) {
+  final allEntries = ref.watch(diaryProvider);
+  final map = <DateTime, List<DiaryEntry>>{};
+  for (final e in allEntries) {
+    final key = DateUtils.dateOnly(e.date);
+    (map[key] ??= <DiaryEntry>[]).add(e);
+  }
+  return map;
+});
+
+final diaryTotalsMapProvider = Provider<Map<DateTime, DiaryTotals>>((ref) {
+  final byDate = ref.watch(diaryByDateMapProvider);
+  final totals = <DateTime, DiaryTotals>{};
+  for (final entry in byDate.entries) {
+    int calories = 0;
+    double protein = 0;
+    double carbs = 0;
+    double fat = 0;
+    for (final e in entry.value) {
+      calories += e.calories;
+      protein += e.proteinG;
+      carbs += e.carbsG;
+      fat += e.fatG;
+    }
+    totals[entry.key] = DiaryTotals(
+      calories: calories,
+      proteinG: protein,
+      carbsG: carbs,
+      fatG: fat,
+    );
+  }
+  return totals;
+});
+
 final diaryEntriesForDateProvider = Provider.family<List<DiaryEntry>, DateTime>(
   (ref, date) {
-    final allEntries = ref.watch(diaryProvider);
-    return allEntries.where((e) => DateUtils.isSameDay(e.date, date)).toList();
+    final normalized = DateUtils.dateOnly(date);
+    return ref.watch(
+      diaryByDateMapProvider.select((map) => map[normalized] ?? const <DiaryEntry>[]),
+    );
   },
 );
 
@@ -116,21 +152,18 @@ final diaryTotalsForDateProvider = Provider.family<DiaryTotals, DateTime>((
   ref,
   date,
 ) {
-  final entries = ref.watch(diaryEntriesForDateProvider(date));
-  final calories = entries.fold<int>(0, (sum, e) => sum + e.calories);
-  final protein = entries.fold<double>(0, (sum, e) => sum + e.proteinG);
-  final carbs = entries.fold<double>(0, (sum, e) => sum + e.carbsG);
-  final fat = entries.fold<double>(0, (sum, e) => sum + e.fatG);
-  return DiaryTotals(
-    calories: calories,
-    proteinG: protein,
-    carbsG: carbs,
-    fatG: fat,
+  final normalized = DateUtils.dateOnly(date);
+  return ref.watch(
+    diaryTotalsMapProvider.select(
+      (map) =>
+          map[normalized] ??
+          const DiaryTotals(calories: 0, proteinG: 0, carbsG: 0, fatG: 0),
+    ),
   );
 });
 
 final diaryTotalsProvider = Provider((ref) {
-  return ref.watch(diaryTotalsForDateProvider(DateTime.now()));
+  return ref.watch(diaryTotalsForDateProvider(DateUtils.dateOnly(DateTime.now())));
 });
 
 /// Consecutive days (ending today) that have at least one diary entry.

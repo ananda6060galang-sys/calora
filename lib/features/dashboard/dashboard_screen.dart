@@ -150,7 +150,7 @@ class DashboardScreen extends ConsumerWidget {
                       assetPath: 'assets/scan.webp',
                       title: 'dashboard.scanFood'.tr(),
                       subtitle: 'dashboard.scanFoodSubtitle'.tr(),
-                      onTap: () => FoodDiaryScreen.openAiScannerSheet(context),
+                      onTap: () => FoodDiaryScreen.openScanOptionsSheet(context),
                       isDark: isDark,
                     ),
                   ),

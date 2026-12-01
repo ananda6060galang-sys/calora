@@ -383,7 +383,7 @@ class MealReminderSettingsSheet extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${config.formatTime()} WIB',
+                    '${config.formatTime()} ${DateTime.now().timeZoneName}',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,

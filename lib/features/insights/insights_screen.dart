@@ -247,15 +247,17 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'insights.premiumUser'.tr(),
+                                          profile.isPremium
+                                              ? 'insights.premiumUser'.tr()
+                                              : 'profile.caloraMember'.tr(),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.inter(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
                                             color: isDark
-                                                ? AppColors.accent
-                                                : const Color(0xFF2E6319),
+                                                ? AppColors.darkTextSecondary
+                                                : const Color(0xFF7E897C),
                                           ),
                                         ),
                                       ],
@@ -379,23 +381,25 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                       const SizedBox(height: 20),
 
                       // ── 4. HORIZONTAL 7-DAY DATE CALENDAR (ANIMATED & SATISFYING) ──
-                      SizedBox(
-                        height: 96,
-                        child: PageView.builder(
-                          controller: _pageController,
-                          clipBehavior: Clip.none,
-                          scrollDirection: Axis.horizontal,
-                          physics: const ClampingScrollPhysics(),
-                          itemCount: _totalDays,
-                          onPageChanged: _onPageChanged,
-                          itemBuilder: (context, index) {
-                            final date = _dateForIndex(index);
-                            final isSelected =
-                                DateUtils.isSameDay(date, _selectedDate);
-                            final dayName = DateFormat.E(
-                                    context.locale.languageCode)
-                                .format(date);
-                            final dateNum = date.day.toString();
+                      Builder(
+                        builder: (context) {
+                          final dayFormat =
+                              DateFormat.E(context.locale.languageCode);
+                          return SizedBox(
+                            height: 96,
+                            child: PageView.builder(
+                              controller: _pageController,
+                              clipBehavior: Clip.none,
+                              scrollDirection: Axis.horizontal,
+                              physics: const ClampingScrollPhysics(),
+                              itemCount: _totalDays,
+                              onPageChanged: _onPageChanged,
+                              itemBuilder: (context, index) {
+                                final date = _dateForIndex(index);
+                                final isSelected =
+                                    DateUtils.isSameDay(date, _selectedDate);
+                                final dayName = dayFormat.format(date);
+                                final dateNum = date.day.toString();
 
                             return Center(
                               child: GestureDetector(
@@ -552,6 +556,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                             );
                           },
                         ),
+                      );
+                        },
                       ),
 
                       const SizedBox(height: 26),

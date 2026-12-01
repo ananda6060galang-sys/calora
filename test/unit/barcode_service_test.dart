@@ -95,10 +95,11 @@ void main() {
       expect(result.isFound, isTrue);
       expect(result.food, isNotNull);
       expect(result.food!.name, contains('Ultra Milk Full Cream'));
-      expect(result.food!.calories, equals(60));
-      expect(result.food!.proteinG, equals(3.2));
-      expect(result.food!.carbsG, equals(4.8));
-      expect(result.food!.fatG, equals(3.5));
+      expect(result.food!.calories, equals(120)); // 60 kcal/100ml * 200ml
+      expect(result.food!.proteinG, equals(6.4));
+      expect(result.food!.carbsG, equals(9.6));
+      expect(result.food!.fatG, equals(7.0));
+      expect(result.food!.servings.length, equals(2));
       expect(result.food!.source, equals('openfoodfacts'));
     });
 
@@ -124,6 +125,134 @@ void main() {
 
       expect(result.isNotFound, isTrue);
       expect(result.isFound, isFalse);
+    });
+
+    test('13. Rejects all-zero Open Food Facts shell and falls back to USDA/FatSecret or incompleteNutrition', () async {
+      final mockClient = MockClient((request) async {
+        if (request.url.host.contains('openfoodfacts.org')) {
+          return http.Response(
+            jsonEncode({
+              'status': 1,
+              'product': {
+                'code': '8991234567890',
+                'product_name': 'Keripik Kentang Nusantara',
+                'brands': 'Nusantara',
+                'nutriments': <String, dynamic>{},
+                'image_front_url': 'https://images.openfoodfacts.org/chips.jpg',
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        // Edge Function fallback also returns 404
+        return http.Response(jsonEncode({'food': null}), 404);
+      });
+
+      final service = BarcodeService(httpClient: mockClient);
+      final result = await service.lookup('8991234567890');
+
+      expect(result.isFound, isFalse);
+      expect(result.isIncompleteNutrition, isTrue);
+      expect(result.partialFoodName, contains('Keripik Kentang Nusantara'));
+    });
+
+    test('14. Safely parses string-typed nutriments and kJ energy from Open Food Facts', () async {
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'status': 1,
+            'product': {
+              'code': '8992761002345',
+              'product_name': 'Biskuit Gandum',
+              'serving_size': '35 g',
+              'serving_quantity': '35',
+              'nutriments': {
+                'energy-kj_100g': '1884',
+                'proteins_100g': '8.5',
+                'carbohydrates_100g': '68,0',
+                'fat_100g': '15.2',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final service = BarcodeService(httpClient: mockClient);
+      final result = await service.lookup('8992761002345');
+
+      expect(result.isFound, isTrue);
+      expect(result.food!.calories, equals(158)); // (1884 / 4.184) * 0.35 ≈ 158
+      expect(result.food!.proteinG, equals(3.0)); // 8.5 * 0.35 ≈ 3.0
+      expect(result.food!.carbsG, equals(23.8)); // 68.0 * 0.35
+      expect(result.food!.fatG, equals(5.3)); // 15.2 * 0.35 ≈ 5.3
+      expect(result.food!.portionGrams, equals(35.0));
+    });
+
+    test('15. Allows genuine zero-calorie bottled water product with 0 kcal', () async {
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'status': 1,
+            'product': {
+              'code': '8996001300101',
+              'product_name': 'Air Mineral 600ml',
+              'brands': 'Aqua',
+              'nutriments': <String, dynamic>{},
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final service = BarcodeService(httpClient: mockClient);
+      final result = await service.lookup('8996001300101');
+
+      expect(result.isFound, isTrue);
+      expect(result.food!.calories, equals(0));
+    });
+
+    test('16. Estimates calories via Atwater when energy-kcal missing in Open Food Facts v3', () async {
+      bool hitV3Endpoint = false;
+      final mockClient = MockClient((request) async {
+        if (request.url.host.contains('openfoodfacts.org')) {
+          hitV3Endpoint =
+              request.url.path.contains('/api/v3/product/8998866100123.json');
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'product': {
+                'code': '8998866100123',
+                'product_name': 'Mi Instan Goreng',
+                'serving_size': '85 g',
+                'serving_quantity': 85,
+                'nutriments': {
+                  'proteins_serving': 8,
+                  'carbohydrates_serving': 54,
+                  'fat_serving': 14,
+                },
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(jsonEncode({'food': null}), 404);
+      });
+
+      final service = BarcodeService(httpClient: mockClient);
+      final result = await service.lookup('8998866100123');
+
+      expect(hitV3Endpoint, isTrue);
+      expect(result.isFound, isTrue);
+      expect(result.food!.calories, equals(374)); // 8*4 + 54*4 + 14*9 = 374
+      expect(result.food!.proteinG, equals(8.0));
+      expect(result.food!.carbsG, equals(54.0));
+      expect(result.food!.fatG, equals(14.0));
+      expect(result.food!.portionGrams, equals(85.0));
     });
   });
 }

@@ -1,444 +1,302 @@
 import React, { useState, useMemo } from 'react';
 import { useAdmin } from '../../context/AdminContext';
 import { useThemeLanguage } from '../../context/ThemeLanguageContext';
-import { Food } from '../../types';
-import { DeleteFoodConfirmModal } from '../modals/DeleteFoodConfirmModal';
-import {
-  ChevronDown,
-  Plus,
-  Check,
-  Pencil,
-  Trash2,
-  Search,
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Minus,
-} from 'lucide-react';
+import { Food, FoodRequest } from '../../types';
+import { Pagination } from '../ui/Pagination';
+import { ChevronDown, Pencil, Eye } from 'lucide-react';
+import { formatLocaleDate } from '../../lib/utils';
 
 interface PublicFoodDatabaseTableProps {
-  onOpenFoodModal: () => void;
+  onOpenFoodModal?: () => void;
   onEditFood?: (food: Food) => void;
+  onOpenRequestModal?: (req: FoodRequest) => void;
 }
 
+type UnifiedRow = {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  energy: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  status: 'pending' | 'approved' | 'rejected' | 'published';
+  dateStr?: string;
+  rawFood?: Food;
+  rawRequest?: FoodRequest;
+};
+
 export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = ({
-  onOpenFoodModal,
   onEditFood,
+  onOpenRequestModal,
 }) => {
-  const { foods, deleteFood, deleteFoods, categories } = useAdmin();
-  const { t, language } = useThemeLanguage();
+  const { foods, requests, searchQuery } = useAdmin();
+  const { language } = useThemeLanguage();
 
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [isCategoryOpen, setIsCategoryOpen] = useState<boolean>(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'published'>('all');
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 4;
 
-  // Pagination state
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const pageSize = 8;
+  const unifiedRows = useMemo<UnifiedRow[]>(() => {
+    const reqRows: UnifiedRow[] = requests.map((r) => ({
+      id: `req-${r.id}`,
+      title: r.food_name,
+      subtitle: `${r.submitter_name || (language === 'id' ? 'Pengajuan User' : 'User Request')} · ${r.protein_g}P ${r.carbs_g}C ${r.fat_g}F`,
+      category: r.category_name || r.category || 'General',
+      energy: r.calories,
+      protein: r.protein_g,
+      carbs: r.carbs_g,
+      fat: r.fat_g,
+      status: r.status,
+      dateStr: r.created_at,
+      rawRequest: r,
+    }));
 
-  // Filtered foods
-  const filteredFoods = useMemo(() => {
-    return foods.filter((f) => {
-      const q = searchTerm.toLowerCase().trim();
+    const foodRows: UnifiedRow[] = foods.slice(0, 20).map((f) => ({
+      id: `food-${f.id}`,
+      title: f.name,
+      subtitle: `${f.source === 'user_approved' ? 'Community' : 'Public Catalog'} · ${f.protein_g}g Protein`,
+      category: f.category || 'General',
+      energy: f.calories,
+      protein: f.protein_g,
+      carbs: f.carbs_g,
+      fat: f.fat_g,
+      status: 'published',
+      dateStr: f.created_at,
+      rawFood: f,
+    }));
+
+    const sortedReqs = [...reqRows].sort((a, b) => {
+      if (a.status === 'pending' && b.status !== 'pending') return -1;
+      if (b.status === 'pending' && a.status !== 'pending') return 1;
+      return 0;
+    });
+
+    return [...sortedReqs, ...foodRows];
+  }, [foods, requests, language]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return unifiedRows.filter((row) => {
+      const matchesStatus = statusFilter === 'all' || row.status === statusFilter;
       const matchesSearch =
         !q ||
-        f.name.toLowerCase().includes(q) ||
-        (f.category && f.category.toLowerCase().includes(q));
-
-      const matchesCategory =
-        selectedCategory === 'all' ||
-        f.category === selectedCategory ||
-        f.category_id === selectedCategory;
-
-      return matchesSearch && matchesCategory;
+        row.title.toLowerCase().includes(q) ||
+        row.category.toLowerCase().includes(q) ||
+        row.subtitle.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
     });
-  }, [foods, searchTerm, selectedCategory]);
+  }, [unifiedRows, statusFilter, searchQuery]);
 
-  const totalEntries = filteredFoods.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
-  const validCurrentPage = Math.min(currentPage, totalPages);
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const visibleRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const paginatedFoods = useMemo(() => {
-    const start = (validCurrentPage - 1) * pageSize;
-    return filteredFoods.slice(start, start + pageSize);
-  }, [filteredFoods, validCurrentPage, pageSize]);
-
-  // Checkbox handlers
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+  const getInitials = (name: string) => {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
   };
 
-  const paginatedIds = useMemo(() => paginatedFoods.map((f) => f.id), [paginatedFoods]);
-  const isAllPaginatedSelected =
-    paginatedIds.length > 0 && paginatedIds.every((id) => selectedIds.includes(id));
-  const isSomePaginatedSelected =
-    paginatedIds.some((id) => selectedIds.includes(id)) && !isAllPaginatedSelected;
-
-  const toggleSelectAll = () => {
-    if (isAllPaginatedSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !paginatedIds.includes(id)));
-    } else {
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...paginatedIds])));
-    }
+  const getSparkPoints = (p: number, c: number, f: number, kcal: number) => {
+    const maxMacro = Math.max(p, c, f, 10);
+    const y1 = 18 - Math.round((p / maxMacro) * 14);
+    const y2 = 18 - Math.round((c / maxMacro) * 14);
+    const y3 = 18 - Math.round((f / maxMacro) * 14);
+    const y4 = 18 - Math.min(14, Math.round((kcal / 500) * 14));
+    return `2,${y1} 16,${Math.round((y1 + y2) / 2)} 30,${y2} 44,${y3} 58,${y4}`;
   };
 
-  // Delete modal state
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState<boolean>(false);
-  const [foodToDelete, setFoodToDelete] = useState<Food | null>(null);
-  const [bulkFoodsToDelete, setBulkFoodsToDelete] = useState<Food[]>([]);
-
-  const handleDeleteSingle = (food: Food) => {
-    setFoodToDelete(food);
-    setBulkFoodsToDelete([]);
-    setIsDeleteModalOpen(true);
-  };
-
-  const handleDeleteBulk = () => {
-    const targets = foods.filter((f) => selectedIds.includes(f.id));
-    setBulkFoodsToDelete(targets);
-    setFoodToDelete(null);
-    setIsDeleteModalOpen(true);
-  };
-
-  const handleConfirmDelete = async (idOrIds: string | string[], reason: string) => {
-    if (Array.isArray(idOrIds)) {
-      await deleteFoods(idOrIds, reason);
-      setSelectedIds((prev) => prev.filter((id) => !idOrIds.includes(id)));
-    } else {
-      await deleteFood(idOrIds, reason);
-      setSelectedIds((prev) => prev.filter((id) => id !== idOrIds));
-    }
+  const statusLabels: Record<'all' | 'pending' | 'approved' | 'published', string> = {
+    all: language === 'id' ? 'Semua Status' : 'All Status',
+    pending: language === 'id' ? 'Menunggu' : 'Pending',
+    approved: language === 'id' ? 'Disetujui' : 'Approved',
+    published: language === 'id' ? 'Terbit' : 'Published',
   };
 
   return (
-    <div className="bg-white dark:bg-[#141C16] rounded-[24px] p-6 sm:p-7 shadow-soft hover-card-lift border-0 space-y-5 select-none animate-card-rise stagger-4">
-      {/* ── 1. TOOLBAR: Search, Category Filter & Add Food (Soft Rounded Pills) ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-base sm:text-lg font-semibold text-stone-900 dark:text-white tracking-tight">
-            {t('publicFoodDatabase') || (language === 'id' ? 'Database Makanan Publik' : 'Public Food Database')}
+    <div className="rounded-[22px] p-6 bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] hover-card-lift flex flex-col justify-between h-full select-none">
+      <div>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h3 className="text-base sm:text-[17px] font-bold text-[#111813] dark:text-[#F3F5EF] tracking-tight">
+            {language === 'id' ? 'Makanan & Antrean Terbaru' : 'Recent Foods & Queue'}
           </h3>
-          <p className="text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-            {totalEntries} {language === 'id' ? 'menu terdaftar' : 'items cataloged'}
-          </p>
-        </div>
 
-        {/* Search, Filter & Actions (Pill Controls) */}
-        <div className="flex items-center space-x-2.5 flex-wrap gap-y-2">
-          {/* Live Search Input (Rounded Pill) */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-stone-400 dark:text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.8]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder={t('searchPlaceholder') || (language === 'id' ? 'Cari di sini...' : 'Search foods...')}
-              className="bg-[#F4F6F2] dark:bg-[#1A251D] border-0 text-sm text-stone-900 dark:text-white placeholder-stone-500 dark:placeholder-stone-400 rounded-full pl-10 pr-8 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#B8FF3B]/50 w-48 sm:w-60 transition-all"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setCurrentPage(1);
-                }}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5 stroke-[2]" />
-              </button>
-            )}
-          </div>
-
-          {/* Category Filter Dropdown (Rounded Pill) */}
           <div className="relative">
             <button
-              onClick={() => setIsCategoryOpen(!isCategoryOpen)}
-              className="px-4 py-2.5 rounded-full bg-[#F4F6F2] dark:bg-[#1A251D] hover:bg-[#EAEFE8] dark:hover:bg-white/10 text-sm font-medium text-stone-700 dark:text-stone-200 flex items-center space-x-2 cursor-pointer transition-colors"
+              type="button"
+              onClick={() => setIsStatusMenuOpen((v) => !v)}
+              className="px-3.5 py-1.5 rounded-[10px] bg-[#0B1B10] dark:bg-[#163220] text-white text-xs font-semibold flex items-center space-x-1.5 hover:bg-[#152D1C] transition-colors cursor-pointer"
             >
-              <span className="max-w-[130px] truncate">
-                {selectedCategory === 'all'
-                  ? (language === 'id' ? 'Semua Kategori' : 'All Categories')
-                  : selectedCategory}
-              </span>
-              <ChevronDown className="w-4 h-4 text-stone-400 stroke-[2] shrink-0" />
+              <span>{statusLabels[statusFilter]}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#A3B8A8]" />
             </button>
 
-            {isCategoryOpen && (
-              <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-[#1A251D] rounded-2xl shadow-lg z-30 py-1.5 text-sm border border-stone-100 dark:border-white/10">
-                <button
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    setIsCategoryOpen(false);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full text-left px-4 py-2.5 hover:bg-[#F4F6F2] dark:hover:bg-white/[0.06] text-stone-700 dark:text-stone-200 cursor-pointer font-medium"
-                >
-                  {language === 'id' ? 'Semua Kategori' : 'All Categories'}
-                </button>
-                {categories.map((cat) => (
+            {isStatusMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-40 bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] rounded-2xl shadow-xl py-1.5 z-30 text-xs font-medium">
+                {(['all', 'pending', 'approved', 'published'] as const).map((key) => (
                   <button
-                    key={cat.id}
+                    key={key}
+                    type="button"
                     onClick={() => {
-                      setSelectedCategory(cat.name);
-                      setIsCategoryOpen(false);
+                      setStatusFilter(key);
                       setCurrentPage(1);
+                      setIsStatusMenuOpen(false);
                     }}
-                    className="w-full text-left px-4 py-2.5 hover:bg-[#F4F6F2] dark:hover:bg-white/[0.06] text-stone-700 dark:text-stone-200 truncate cursor-pointer font-medium"
+                    className={`w-full text-left px-3.5 py-2 hover:bg-[#EDF4ED] dark:hover:bg-[#202820] cursor-pointer ${
+                      statusFilter === key
+                        ? 'font-bold text-[#15803D] dark:text-[#B8FF3B]'
+                        : 'text-[#111813] dark:text-stone-300'
+                    }`}
                   >
-                    {cat.name}
+                    {statusLabels[key]}
                   </button>
                 ))}
               </div>
             )}
           </div>
-
-          {/* Primary CTA Button: Add Food (Dark Pill with Lime Icon) */}
-          <button
-            onClick={onOpenFoodModal}
-            className="px-4.5 py-2.5 rounded-full bg-[#0B120C] hover:bg-[#18241A] dark:bg-white dark:hover:bg-stone-200 text-white dark:text-black text-sm font-semibold flex items-center space-x-1.5 transition-all cursor-pointer active:scale-95 shadow-2xs"
-          >
-            <Plus className="w-4 h-4 text-[#B8FF3B] dark:text-stone-900 stroke-[2.5]" />
-            <span>{t('addFood') || (language === 'id' ? 'Tambah Makanan' : 'Add Food')}</span>
-          </button>
         </div>
-      </div>
 
-      {/* ── BULK ACTION BAR ─────────────────────────────────────────── */}
-      {selectedIds.length > 0 && (
-        <div className="p-3 bg-rose-50 dark:bg-rose-950/30 rounded-2xl flex items-center justify-between flex-wrap gap-2 animate-in fade-in duration-200">
-          <div className="flex items-center space-x-2.5">
-            <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">
-              {selectedIds.length}
-            </span>
-            <span className="text-xs font-medium text-rose-800 dark:text-rose-200">
-              {selectedIds.length} {language === 'id' ? 'item dipilih' : 'items selected'}
-            </span>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handleDeleteBulk}
-              className="px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-medium flex items-center space-x-1.5 transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 stroke-[2]" />
-              <span>{t('deleteSelected') || (language === 'id' ? 'Hapus Terpilih' : 'Delete Selected')}</span>
-            </button>
-            <button
-              onClick={() => setSelectedIds([])}
-              className="px-3.5 py-1.5 rounded-full bg-white dark:bg-white/10 hover:bg-rose-100 dark:hover:bg-white/20 text-xs font-medium text-rose-700 dark:text-gray-300 transition-colors cursor-pointer"
-            >
-              {language === 'id' ? 'Batal' : 'Deselect All'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── TABLE: 64PX ROWS, SOFT HAIRLINE DIVIDERS, SENTENCE CASE HEADERS ── */}
-      <div className="overflow-x-auto scrollbar-wide">
-        <table className="w-full text-left border-collapse text-sm min-w-[720px]">
-          <thead>
-            <tr className="border-b border-stone-200/60 dark:border-white/[0.08] text-[13px] font-semibold text-stone-600 dark:text-stone-300">
-              {/* Checkbox Header */}
-              <th className="py-3.5 pl-3 w-10">
-                <button
-                  onClick={toggleSelectAll}
-                  aria-label="Select all rows on this page"
-                  className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                    isAllPaginatedSelected
-                      ? 'bg-[#B8FF3B] text-black font-bold'
-                      : isSomePaginatedSelected
-                      ? 'bg-stone-500 text-white'
-                      : 'border border-stone-300 dark:border-white/20 bg-white dark:bg-white/[0.04]'
-                  }`}
-                >
-                  {isAllPaginatedSelected ? (
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  ) : isSomePaginatedSelected ? (
-                    <Minus className="w-2.5 h-2.5 stroke-[3]" />
-                  ) : null}
-                </button>
-              </th>
-              <th className="py-3.5 font-semibold">{t('foodName') || (language === 'id' ? 'Nama makanan' : 'Food name')}</th>
-              <th className="py-3.5 font-semibold">{t('categoryField') || (language === 'id' ? 'Kategori' : 'Category')}</th>
-              <th className="py-3.5 font-semibold text-right pr-4">{t('calories') || (language === 'id' ? 'Kalori' : 'Calories')}</th>
-              <th className="py-3.5 font-semibold text-right pr-4">{t('protein') || (language === 'id' ? 'Protein' : 'Protein')}</th>
-              <th className="py-3.5 font-semibold text-right pr-4">{t('carbs') || (language === 'id' ? 'Karbo' : 'Carbs')}</th>
-              <th className="py-3.5 font-semibold text-right pr-4">{t('fat') || (language === 'id' ? 'Lemak' : 'Fat')}</th>
-              <th className="py-3.5 font-semibold">{t('servingLabel') || (language === 'id' ? 'Porsi' : 'Serving')}</th>
-              <th className="py-3.5 font-semibold text-center w-20">{t('action') || (language === 'id' ? 'Aksi' : 'Action')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-100 dark:divide-white/[0.04]">
-            {paginatedFoods.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="py-12 text-center text-sm text-stone-400 dark:text-stone-500">
-                  {t('noFoodsFound') || (language === 'id' ? 'Tidak ada makanan ditemukan' : 'No foods found')}
-                </td>
+        <div className="overflow-x-auto scrollbar-wide">
+          <table className="w-full text-left border-collapse text-sm min-w-[600px]">
+            <thead>
+              <tr className="border-b border-[#E3EAE5] dark:border-[#2A342B] text-[11px] font-semibold text-[#6D7E71] dark:text-stone-400">
+                <th className="py-2.5 pr-3">{language === 'id' ? 'Item Makanan' : 'Food Item'}</th>
+                <th className="py-2.5 px-3">{language === 'id' ? 'Kategori' : 'Category'}</th>
+                <th className="py-2.5 px-3">{language === 'id' ? 'Energi' : 'Energy'}</th>
+                <th className="py-2.5 px-3">{language === 'id' ? 'Tren Makro' : 'Macro Trend'}</th>
+                <th className="py-2.5 px-3">{language === 'id' ? 'Status' : 'Status'}</th>
+                <th className="py-2.5 pl-3 text-right">{language === 'id' ? 'Ditambahkan' : 'Added'}</th>
               </tr>
-            ) : (
-              paginatedFoods.map((food) => {
-                const isChecked = selectedIds.includes(food.id);
+            </thead>
+            <tbody
+              key={`${statusFilter}-${safePage}`}
+              className="divide-y divide-[#EEF3EE] dark:divide-[#233025] animate-row-in"
+            >
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-xs text-stone-400">
+                    {language === 'id' ? 'Tidak ada data ditemukan' : 'No matching records'}
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row, rowIdx) => {
+                  const isAmber = row.status === 'pending';
+                  const isGreen = row.status === 'approved';
+                  const strokeColor = row.fat > row.protein && row.fat > 10 ? '#DC2626' : '#16A34A';
 
-                return (
-                  <tr
-                    key={food.id}
-                    className={`h-16 hover:bg-[#F8FAF7] dark:hover:bg-white/[0.02] transition-colors group ${
-                      isChecked ? 'bg-[#EDF7E7]/40 dark:bg-[#18261B]/30' : ''
-                    }`}
-                  >
-                    {/* Checkbox */}
-                    <td className="py-0 pl-3">
-                      <button
-                        onClick={() => toggleSelect(food.id)}
-                        aria-label={`Select ${food.name}`}
-                        className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                          isChecked
-                            ? 'bg-[#B8FF3B] text-black font-bold'
-                            : 'border border-stone-300 dark:border-white/20 bg-white dark:bg-white/[0.04]'
-                        }`}
-                      >
-                        {isChecked && (
-                          <Check className="w-2.5 h-2.5 stroke-[3]" />
-                        )}
-                      </button>
-                    </td>
-
-                    {/* Food Name with Clean Monogram Avatar */}
-                    <td className="py-0 font-medium text-stone-900 dark:text-white group-hover:text-black dark:group-hover:text-[#B8FF3B] transition-colors">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-9 h-9 rounded-full bg-[#EDF7E7] dark:bg-white/[0.08] text-[#16A34A] dark:text-[#B8FF3B] flex items-center justify-center text-sm font-semibold shrink-0 group-hover:scale-105 transition-transform">
-                          {food.name ? food.name.charAt(0).toUpperCase() : 'F'}
-                        </div>
-                        <span className="truncate max-w-[200px] text-sm">{food.name}</span>
-                      </div>
-                    </td>
-
-                    {/* Category Soft Tinted Pill */}
-                    <td className="py-0">
-                      <span className="px-3 py-1 rounded-full bg-[#EDF7E7] dark:bg-[#18261B] text-xs font-semibold text-[#16A34A] dark:text-[#B8FF3B] inline-block">
-                        {food.category || 'General'}
-                      </span>
-                    </td>
-
-                    {/* Calories (Right-aligned, tabular figures) */}
-                    <td className="py-0 text-sm text-right tabular-nums pr-4 text-stone-900 dark:text-white font-semibold">
-                      {food.calories} <span className="text-xs text-stone-500 dark:text-stone-400 font-medium ml-0.5">kcal</span>
-                    </td>
-
-                    {/* Protein (Right-aligned) */}
-                    <td className="py-0 text-sm text-right tabular-nums pr-4 text-stone-700 dark:text-stone-300 font-medium">
-                      {food.protein_g}g
-                    </td>
-
-                    {/* Carbs (Right-aligned) */}
-                    <td className="py-0 text-sm text-right tabular-nums pr-4 text-stone-700 dark:text-stone-300 font-medium">
-                      {food.carbs_g}g
-                    </td>
-
-                    {/* Fat (Right-aligned) */}
-                    <td className="py-0 text-sm text-right tabular-nums pr-4 text-stone-700 dark:text-stone-300 font-medium">
-                      {food.fat_g}g
-                    </td>
-
-                    {/* Serving Label */}
-                    <td className="py-0 text-[13px] text-stone-600 dark:text-stone-300 font-medium">
-                      {food.serving_label || '100g standard'}
-                    </td>
-
-                    {/* Actions (Circular Soft Buttons) */}
-                    <td className="py-0 text-center">
-                      <div className="flex items-center justify-center space-x-1">
-                        {onEditFood && (
-                          <button
-                            onClick={() => onEditFood(food)}
-                            title={t('edit') || 'Edit'}
-                            className="w-8.5 h-8.5 rounded-full hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-white transition-colors cursor-pointer"
+                  return (
+                    <tr
+                      key={row.id}
+                      onClick={() => {
+                        if (row.rawRequest && onOpenRequestModal) {
+                          onOpenRequestModal(row.rawRequest);
+                        } else if (row.rawFood && onEditFood) {
+                          onEditFood(row.rawFood);
+                        }
+                      }}
+                      className="h-[60px] hover:bg-[#F7FAF7] dark:hover:bg-white/[0.02] transition-colors cursor-pointer group"
+                    >
+                      <td className="py-2 pr-3">
+                        <div className="flex items-center space-x-3">
+                          <div
+                            className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                              isGreen
+                                ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-[#F1F5F2] text-[#111813] dark:bg-[#222D24] dark:text-stone-200'
+                            }`}
                           >
-                            <Pencil className="w-4 h-4 stroke-[1.8]" />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => handleDeleteSingle(food)}
-                          title={t('delete') || 'Delete'}
-                          className="w-8.5 h-8.5 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
+                            {getInitials(row.title)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-bold text-[#111813] dark:text-white truncate max-w-[180px] group-hover:text-[#15803D] dark:group-hover:text-[#B8FF3B]">
+                              {row.title}
+                            </p>
+                            <p className="text-[11px] text-[#6D7E71] dark:text-stone-400 truncate max-w-[200px]">
+                              {row.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-2 px-3 text-xs font-medium text-[#111813] dark:text-stone-200">
+                        {row.category}
+                      </td>
+
+                      <td className="py-2 px-3 text-xs font-bold tabular-nums text-[#111813] dark:text-white">
+                        {row.energy} kcal
+                      </td>
+
+                      <td className="py-2 px-3">
+                        <svg width="60" height="22" viewBox="0 0 60 22" fill="none" className="overflow-visible">
+                          <polyline
+                            pathLength={100}
+                            points={getSparkPoints(row.protein, row.carbs, row.fat, row.energy)}
+                            stroke={strokeColor}
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            fill="none"
+                            style={{ animationDelay: `${rowIdx * 35}ms` }}
+                            className="animate-svg-draw"
+                          />
+                        </svg>
+                      </td>
+
+                      <td className="py-2 px-3">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                            isAmber
+                              ? 'bg-[#F3F5F3] text-[#3F4E43] dark:bg-[#202821] dark:text-stone-300'
+                              : isGreen
+                              ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : 'bg-[#F1F5F2] text-[#526056] dark:bg-[#222D24] dark:text-stone-300'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4 stroke-[1.8]" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                          {row.status === 'pending'
+                            ? language === 'id'
+                              ? 'Menunggu'
+                              : 'Pending'
+                            : row.status === 'approved'
+                            ? language === 'id'
+                              ? 'Disetujui'
+                              : 'Approved'
+                            : language === 'id'
+                            ? 'Terbit'
+                            : 'Published'}
+                        </span>
+                      </td>
+
+                      <td className="py-2 pl-3 text-right text-xs text-[#6D7E71] dark:text-stone-400">
+                        <div className="inline-flex items-center space-x-2">
+                          <span>{row.dateStr ? formatLocaleDate(row.dateStr, language) : 'Sep 16'}</span>
+                          <span className="opacity-0 group-hover:opacity-100 transition-opacity text-[#15803D] dark:text-[#B8FF3B]">
+                            {row.rawRequest ? <Eye className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* ── PAGINATION CONTROLS ─────────────────────────────────────── */}
       {totalPages > 1 && (
-        <div className="pt-3 border-t border-stone-100 dark:border-white/[0.06] flex items-center justify-between text-sm text-stone-600 dark:text-stone-400">
-          <span>
-            {language === 'id' ? 'Menampilkan' : 'Showing'}{' '}
-            {Math.min(totalEntries, (validCurrentPage - 1) * pageSize + 1)}{' '}
-            {language === 'id' ? 'hingga' : 'to'}{' '}
-            {Math.min(totalEntries, validCurrentPage * pageSize)}{' '}
-            {language === 'id' ? 'dari' : 'of'} {totalEntries} {language === 'id' ? 'entri' : 'entries'}
-          </span>
-
-          <div className="flex items-center space-x-1.5">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={validCurrentPage === 1}
-              aria-label="Previous page"
-              className="w-8.5 h-8.5 rounded-full bg-[#F4F6F2] dark:bg-white/[0.06] flex items-center justify-center disabled:opacity-30 hover:bg-[#EAEFE8] dark:hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4 stroke-[2]" />
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-8.5 h-8.5 rounded-full text-sm font-medium transition-colors cursor-pointer ${
-                  page === validCurrentPage
-                    ? 'bg-[#0B120C] text-white dark:bg-white dark:text-black font-semibold'
-                    : 'hover:bg-[#F4F6F2] dark:hover:bg-white/[0.05] text-stone-600 dark:text-stone-400'
-                }`}
-              >
-                {page}
-              </button>
-            ))}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={validCurrentPage === totalPages}
-              aria-label="Next page"
-              className="w-8.5 h-8.5 rounded-full bg-[#F4F6F2] dark:bg-white/[0.06] flex items-center justify-center disabled:opacity-30 hover:bg-[#EAEFE8] dark:hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4 stroke-[2]" />
-            </button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={safePage}
+          totalPages={totalPages}
+          totalEntries={filteredRows.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel={language === 'id' ? 'entri' : 'entries'}
+          compact={true}
+        />
       )}
-
-      {/* Delete Food Confirm Modal with Reason (Single or Bulk) */}
-      <DeleteFoodConfirmModal
-        isOpen={isDeleteModalOpen}
-        food={foodToDelete}
-        foods={bulkFoodsToDelete}
-        onClose={() => {
-          setIsDeleteModalOpen(false);
-          setFoodToDelete(null);
-          setBulkFoodsToDelete([]);
-        }}
-        onConfirm={handleConfirmDelete}
-      />
     </div>
   );
 };

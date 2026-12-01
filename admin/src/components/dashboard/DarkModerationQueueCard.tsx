@@ -1,136 +1,165 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { useAdmin } from '../../context/AdminContext';
 import { useThemeLanguage } from '../../context/ThemeLanguageContext';
-import { FoodRequest } from '../../types';
-import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { formatLocaleDate } from '../../lib/utils';
+import { ChevronDown, HelpCircle } from 'lucide-react';
 
-interface DarkModerationQueueCardProps {
-  onOpenRequestModal: (req: FoodRequest) => void;
-}
+export const DarkModerationQueueCard: React.FC = () => {
+  const { foods, categories } = useAdmin();
+  const { language } = useThemeLanguage();
+  const [selectedCluster, setSelectedCluster] = useState<'top2' | 'all' | 'snacks'>('top2');
 
-export const DarkModerationQueueCard: React.FC<DarkModerationQueueCardProps> = ({
-  onOpenRequestModal,
-}) => {
-  const { requests } = useAdmin();
-  const { t, language } = useThemeLanguage();
+  const mixMetrics = useMemo(() => {
+    const counts: Record<string, number> = {};
+    foods.forEach((f) => {
+      const cat = f.category || 'General';
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const total = Math.max(foods.length, 1);
 
-  const pendingList = requests.filter((r) => r.status === 'pending');
-  // First 4 pending items
-  const displayItems = pendingList.length > 0 ? pendingList.slice(0, 4) : [
-    {
-      id: 'mock-1',
-      food_name: 'Chicken Teriyaki',
-      category: 'Rice',
-      serving_size: '1 Porsi',
-      calories: 380,
-      protein_g: 28,
-      carbs_g: 42,
-      fat_g: 11,
-      status: 'pending' as const,
-      created_at: new Date('2026-09-23T10:00:00Z').toISOString(),
+    const first = sorted[0] || ['Meat', 10];
+    const second = sorted[1] || ['Rice', 8];
+    const combinedCount = first[1] + second[1];
+    const combinedPct = Math.round((combinedCount / total) * 100);
+
+    if (selectedCluster === 'snacks' && sorted[2]) {
+      return {
+        label: sorted[2][0],
+        pct: Math.round((sorted[2][1] / total) * 100),
+        detail: `${sorted[2][1]} ${language === 'id' ? 'dari' : 'of'} ${total} ${language === 'id' ? 'menu katalog' : 'catalog foods'}`,
+      };
     }
-  ];
+
+    if (selectedCluster === 'all') {
+      return {
+        label: `${categories.length} ${language === 'id' ? 'Kategori' : 'Categories'}`,
+        pct: 100,
+        detail: `${total} ${language === 'id' ? 'total menu terverifikasi' : 'total verified catalog foods'}`,
+      };
+    }
+
+    return {
+      label: `${first[0]} & ${second[0]}`,
+      pct: combinedPct,
+      detail: `${combinedCount} ${language === 'id' ? 'dari' : 'of'} ${total} ${language === 'id' ? 'menu katalog' : 'catalog foods'}`,
+    };
+  }, [foods, categories.length, selectedCluster, language]);
 
   return (
-    <div className="rounded-[24px] p-6 sm:p-7 bg-[#0B120C] text-white shadow-soft hover-card-lift border-0 flex flex-col justify-between h-full select-none animate-card-rise stagger-5">
-      <div>
-        {/* ── CARD HEADER (Image B Dark Map Style) ────────────────────── */}
-        <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/[0.08]">
-          <div>
-            <h3 className="text-base sm:text-lg font-semibold tracking-tight text-white">
-              {t('pendingFoodRequests') || (language === 'id' ? 'Permintaan Makanan Menunggu' : 'Pending Food Requests')}
-            </h3>
-            <p className="text-sm text-white/70 font-normal mt-0.5">
-              {pendingList.length > 0 ? pendingList.length : 1} {language === 'id' ? 'pengajuan menunggu verifikasi' : 'submissions awaiting review'}
-            </p>
+    <div className="rounded-[22px] p-6 bg-[#0B1B10] text-white border border-white/[0.06] hover-card-lift flex flex-col justify-between h-full select-none relative overflow-hidden min-h-[300px]">
+      {/* Header Row */}
+      <div className="flex items-center justify-between gap-2 z-10">
+        <h3 className="text-base sm:text-[17px] font-bold tracking-tight text-white">
+          {language === 'id' ? 'Komposisi Kategori' : 'Category Mix'}
+        </h3>
+
+        <button
+          type="button"
+          onClick={() =>
+            setSelectedCluster((prev) =>
+              prev === 'top2' ? 'snacks' : prev === 'snacks' ? 'all' : 'top2'
+            )
+          }
+          className="px-3.5 py-1.5 rounded-[10px] bg-white text-[#0B1B10] text-xs font-bold flex items-center space-x-1 hover:bg-[#B8FF3B] transition-colors cursor-pointer shrink-0"
+        >
+          <span>
+            {selectedCluster === 'all'
+              ? `${language === 'id' ? 'Semua' : 'All'} (${categories.length})`
+              : selectedCluster === 'snacks'
+              ? 'Top 3'
+              : 'Top 2'}
+          </span>
+          <ChevronDown className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Faceted Botanical Polygon SVG Cluster (Figma match + smooth center-pivoted hover) */}
+      <div className="relative flex-1 flex items-center justify-center my-3">
+        <svg viewBox="0 0 280 185" className="w-full h-44 max-w-[280px]" aria-hidden="true">
+          <polygon
+            points="44,44 96,36 108,82 72,102 32,80"
+            fill="#14532D"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-125 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('all')}
+          />
+          <polygon
+            points="116,22 178,12 204,54 176,84 126,72"
+            fill="#16A34A"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-115 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('top2')}
+          />
+          <polygon
+            points="196,46 250,40 264,88 228,118 190,94"
+            fill="#15803D"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-120 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('snacks')}
+          />
+          <polygon
+            points="64,98 118,86 132,140 88,162 50,136"
+            fill="#166534"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-120 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('top2')}
+          />
+          <polygon
+            points="126,102 184,96 202,148 164,174 116,150"
+            fill="#22C55E"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-115 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('top2')}
+          />
+          <polygon
+            points="198,110 246,106 262,150 226,176 188,154"
+            fill="#15803D"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="1"
+            className="svg-facet hover:brightness-120 hover:scale-[1.03] cursor-pointer"
+            onClick={() => setSelectedCluster('all')}
+          />
+        </svg>
+
+        {/* Single Botanical Dark Tooltip Overlay */}
+        <div
+          key={selectedCluster}
+          className="absolute left-2 sm:left-3 bottom-3 px-4 py-3 rounded-[14px] bg-[#0B1B10]/95 border border-white/15 shadow-xl min-w-[184px]"
+        >
+          <div className="flex items-center justify-between space-x-3">
+            <span className="text-xs font-bold text-white">{mixMetrics.label}</span>
+            <span className="text-xs font-bold text-[#22C55E] tabular-nums">
+              {mixMetrics.pct}%
+            </span>
           </div>
-
-          {/* Count pill */}
-          <span className="px-3 py-1 rounded-full bg-white/10 text-[#B8FF3B] text-xs font-semibold">
-            {pendingList.length > 0 ? pendingList.length : 1} {language === 'id' ? 'antrean' : 'pending'}
-          </span>
-        </div>
-
-        {/* ── QUEUE LIST (Round Monogram, Category Pill, Review Pill) ── */}
-        <div className="divide-y divide-white/[0.06]">
-          {displayItems.map((item) => {
-            const imageUrl = (item as FoodRequest).image_url;
-
-            return (
-              <div
-                key={item.id}
-                className="flex items-center justify-between py-3.5 group transition-colors"
-              >
-                {/* Left: Round Monogram / Image + Text */}
-                <div className="flex items-center space-x-3 overflow-hidden pr-3">
-                  {imageUrl ? (
-                    <img
-                      src={imageUrl}
-                      alt={item.food_name}
-                      className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/10"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-[#18261B] text-[#B8FF3B] font-semibold flex items-center justify-center text-sm shrink-0 group-hover:scale-105 transition-transform">
-                      {item.food_name ? item.food_name.charAt(0).toUpperCase() : 'F'}
-                    </div>
-                  )}
-
-                  <div className="overflow-hidden">
-                    <h4 className="text-sm font-semibold text-white truncate group-hover:text-[#B8FF3B] transition-colors leading-tight">
-                      {item.food_name}
-                    </h4>
-                    <div className="flex items-center space-x-2 mt-1 text-xs">
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-xs font-semibold text-white/90">
-                        {item.category || 'Food'}
-                      </span>
-                      <span className="text-white/40">•</span>
-                      <span className="text-white/70 text-xs font-medium">
-                        {formatLocaleDate(item.created_at, language)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Review Pill (Fills lime on hover with arrow sliding 3px) */}
-                <button
-                  onClick={() => onOpenRequestModal(item as FoodRequest)}
-                  className="group/btn px-4 py-2 rounded-full border border-white/25 bg-white/5 text-white hover:bg-[#B8FF3B] hover:text-[#0C2417] hover:border-[#B8FF3B] text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shrink-0 active:scale-95 shadow-2xs"
-                >
-                  <span>{t('review') || (language === 'id' ? 'Tinjau' : 'Review')}</span>
-                  <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-[3px]" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* ── FOOTER: DIRECTLY UNDER LIST (No Dead Gap) ───────────────── */}
-        <div className="pt-3.5 mt-2 border-t border-white/[0.08] flex items-center justify-between text-sm">
-          <Link
-            to="/food-requests"
-            className="font-semibold text-[#B8FF3B] hover:underline flex items-center space-x-1"
-          >
-            <span>{t('viewAll') || (language === 'id' ? 'Lihat semua' : 'View all')}</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-
-          <span className="px-3 py-1 rounded-full bg-[#18261B] text-[#B8FF3B] text-xs font-semibold">
-            {pendingList.length > 0 ? pendingList.length : 1} {language === 'id' ? 'menunggu' : 'pending'}
-          </span>
+          <p className="text-[11px] text-[#A3B8A8] mt-1 font-medium">
+            {mixMetrics.detail}
+          </p>
         </div>
       </div>
 
-      {/* ── AMBIENT BOTTOM TELEMETRY (Balances table height cleanly) ── */}
-      <div className="mt-6 pt-4 border-t border-white/[0.05] flex items-center justify-between text-xs">
-        <div className="flex items-center space-x-2">
-          <span className="w-2 h-2 rounded-full bg-[#B8FF3B]" />
-          <span className="text-xs font-medium text-white/80">
-            {t('rlsActive') || (language === 'id' ? 'Privasi Terjamin' : 'Privacy Enforced')}
-          </span>
-        </div>
-        <span className="text-xs text-white/50">Calora Console</span>
+      {/* Footer Help Circle */}
+      <div className="flex items-center justify-between pt-2 z-10">
+        <Link
+          to="/categories"
+          title={language === 'id' ? 'Lihat rincian kategori' : 'View category breakdown'}
+          className="w-7 h-7 rounded-full bg-[#152D1C] border border-white/10 text-[#A3B8A8] hover:text-[#B8FF3B] flex items-center justify-center transition-colors"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+        </Link>
+
+        <Link
+          to="/categories"
+          className="text-xs font-semibold text-[#A3B8A8] hover:text-[#B8FF3B] transition-colors"
+        >
+          {language === 'id' ? 'Kelola Taksonomi' : 'Manage Taxonomy'}
+        </Link>
       </div>
     </div>
   );

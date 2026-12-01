@@ -1,294 +1,148 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { useAdmin } from '../../context/AdminContext';
 import { useThemeLanguage } from '../../context/ThemeLanguageContext';
+import { useCountUp } from '../../hooks/useCountUp';
 import { Link } from 'react-router-dom';
-import {
-  Apple,
-  Clock,
-  CheckCircle2,
-  ArrowRight,
-} from 'lucide-react';
 
 export const DashboardStatCards: React.FC = () => {
-  const { stats, user } = useAdmin();
-  const { t, language } = useThemeLanguage();
+  const { foods, categories, users } = useAdmin();
+  const { language } = useThemeLanguage();
 
-  // Smooth count-up for numbers (700ms)
-  const [animatedFoodCount, setAnimatedFoodCount] = useState<number>(0);
-  const [isLoaded, setIsLoaded] = useState<boolean>(false);
+  const totalFoods = foods.length;
+  const totalCategories = categories.length;
+  const totalUsers = users.length;
 
-  useEffect(() => {
-    const target = stats.totalFoods || 59;
-    const duration = 700;
-    const start = performance.now();
-    let rafId: number;
+  const avgCalories = useMemo(() => {
+    if (foods.length === 0) return 0;
+    const sum = foods.reduce((acc, f) => acc + (Number(f.calories) || 0), 0);
+    return Math.round(sum / foods.length);
+  }, [foods]);
 
-    const tick = (now: number) => {
-      const elapsed = now - start;
-      const progress = Math.min(elapsed / duration, 1);
-      const ease = 1 - Math.pow(1 - progress, 3);
-      setAnimatedFoodCount(Math.round(ease * target));
-      if (progress < 1) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
+  const highProteinCount = useMemo(
+    () => foods.filter((f) => (Number(f.protein_g) || 0) >= 20).length,
+    [foods]
+  );
 
-    rafId = requestAnimationFrame(tick);
-    const loadTimer = setTimeout(() => setIsLoaded(true), 60);
-    return () => {
-      cancelAnimationFrame(rafId);
-      clearTimeout(loadTimer);
-    };
-  }, [stats.totalFoods]);
+  const animatedFoods = useCountUp(totalFoods, 650);
+  const animatedAvgCalories = useCountUp(avgCalories, 700);
+  const animatedCategories = useCountUp(totalCategories, 550);
+  const animatedUsers = useCountUp(totalUsers, 650);
 
-  // Contextual greeting in sentence case
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    if (language === 'id') {
-      if (hour < 11) return 'Selamat pagi';
-      if (hour < 15) return 'Selamat siang';
-      if (hour < 18) return 'Selamat sore';
-      return 'Selamat malam';
-    } else {
-      if (hour < 12) return 'Good morning';
-      if (hour < 17) return 'Good afternoon';
-      return 'Good evening';
-    }
-  }, [language]);
-
-  const pendingCount = stats.pendingRequests > 0 ? stats.pendingRequests : 1;
-  const approvedCount = stats.approvedRequests > 0 ? stats.approvedRequests : 2;
-
-  // Mini bar series: 10 bars per card, built from actual metrics & progressions
-  const totalFoodBars = useMemo(() => {
-    // Verified catalog cumulative additions curve leading up to current total (59)
-    const baseCurve = [16, 21, 26, 32, 37, 43, 47, 51, 56, stats.totalFoods || 59];
-    const maxVal = Math.max(...baseCurve, 1);
-    return baseCurve.map((val) => Math.max(12, Math.round((val / maxVal) * 48)));
-  }, [stats.totalFoods]);
-
-  const pendingBars = useMemo(() => {
-    // Recent pending queue activity
-    const pCount = stats.pendingRequests > 0 ? stats.pendingRequests : 2;
-    const curve = [1, 2, 1, 3, 2, 1, 2, 1, 3, pCount];
-    const maxVal = Math.max(...curve, 1);
-    return curve.map((val) => Math.max(10, Math.round((val / maxVal) * 46)));
-  }, [stats.pendingRequests]);
-
-  const approvedBars = useMemo(() => {
-    // Approved requests throughput
-    const aCount = stats.approvedRequests > 0 ? stats.approvedRequests : 2;
-    const curve = [1, 1, 2, 2, 1, 3, 2, 2, 3, aCount];
-    const maxVal = Math.max(...curve, 1);
-    return curve.map((val) => Math.max(10, Math.round((val / maxVal) * 46)));
-  }, [stats.approvedRequests]);
+  const foodBars = [34, 42, 22, 46];
+  const energyBars = [40, 26, 48, 36];
+  const userBars = [30, 44, 24, 38];
 
   return (
-    <section className="select-none mb-8">
-      {/* ── 0. GREETING & PAGE TITLE (Sentence Case, Clean Typography, 8px / 12-16px / 28-32px Gaps) ── */}
-      <div className="flex flex-col">
-        {/* Small muted greeting line: 8px above title in 14px medium */}
-        <p className="text-sm text-stone-600 dark:text-stone-400 font-medium mb-2 leading-none">
-          {greeting}, {user?.name || 'Calora Admin'}
-        </p>
+    <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6 select-none">
+      {/* ── CARD 1: TOTAL CATALOG FOODS (Dark Obsidian Hero) ──── */}
+      <Link
+        to="/foods"
+        className="rounded-[22px] p-6 bg-[#0B1B10] text-white border border-white/[0.06] hover:border-[#22C55E]/40 hover-card-lift flex items-end justify-between min-h-[132px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E]"
+      >
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-[#A3B8A8] block">
+            {language === 'id' ? 'Total Katalog Makanan' : 'Total Catalog Foods'}
+          </span>
+          <div className="text-[30px] font-bold tracking-tight tabular-nums leading-none text-white">
+            {animatedFoods} {language === 'id' ? 'menu' : 'items'}
+          </div>
+          <span className="text-xs font-medium text-[#22C55E] block pt-0.5">
+            {language === 'id'
+              ? `Di ${totalCategories} kategori makanan`
+              : `Across ${totalCategories} food categories`}
+          </span>
+        </div>
 
-        {/* Quick Stats: Page title at 28-32px semibold, tight tracking */}
-        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-stone-900 dark:text-white leading-none">
-          {t('quickStats') || (language === 'id' ? 'Statistik Cepat' : 'Quick Stats')}
-        </h1>
+        <div className="flex items-end space-x-1.5 h-12 shrink-0 pb-0.5">
+          {foodBars.map((h, i) => (
+            <span
+              key={i}
+              style={{ height: `${h}px` }}
+              className={`w-2 rounded-full origin-bottom transition-transform duration-200 group-hover:scale-y-105 ${
+                i === 1 || i === 3 ? 'bg-[#22C55E]' : 'bg-[#165C2E]'
+              }`}
+            />
+          ))}
+        </div>
+      </Link>
 
-        {/* Subtitle: 12-16px gap below title, comfortable 14px reading size */}
-        <p className="text-sm text-stone-600 dark:text-stone-400 mt-3 sm:mt-3.5 font-normal leading-normal">
-          {t('quickStatsSubtitle') ||
-            (language === 'id'
-              ? 'Ringkasan database makanan publik.'
-              : 'Overview of public nutrition database.')}
-        </p>
-      </div>
-
-      {/* ── 1. ROW 1: THREE EQUAL KPI CARDS (28-32px Gap Below Title, 24px Padding, Shared Baseline) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 items-stretch mt-7 sm:mt-8">
-        {/* ── CARD 1: TOTAL FOODS (Dark Hero Card, Padding 24px, Lime Mini Bars) ── */}
-        <Link
-          to="/foods"
-          className="rounded-[24px] p-6 sm:p-6.5 bg-[#0B120C] text-white shadow-soft hover-card-lift flex flex-col justify-between cursor-pointer border-0 min-h-[190px] animate-card-rise stagger-1 group"
-        >
-          {/* Top: Icon circle + Small lime trend pill */}
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-full bg-[#162319] flex items-center justify-center text-[#B8FF3B] shrink-0">
-              <Apple className="w-5 h-5 stroke-[1.8]" />
-            </div>
-
-            <span className="px-3 py-1 rounded-full bg-[#18261B] text-[#B8FF3B] text-xs font-semibold">
-              {language === 'id' ? '↗ 2.4% vs bln lalu' : '↗ 2.4% vs last month'}
+      {/* ── CARD 2: AVERAGE FOOD ENERGY (Light Paper Card) ────── */}
+      <Link
+        to="/analytics"
+        className="rounded-[22px] p-6 bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] hover:border-[#16A34A]/40 hover-card-lift flex items-end justify-between min-h-[132px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E]"
+      >
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-[#526056] dark:text-stone-400 block">
+            {language === 'id' ? 'Rata-rata Energi Makanan' : 'Average Food Energy'}
+          </span>
+          <div className="flex items-baseline space-x-1.5 leading-none">
+            <span className="text-[30px] font-bold tracking-tight tabular-nums text-[#111813] dark:text-white">
+              {animatedAvgCalories}
+            </span>
+            <span className="text-sm font-medium text-[#526056] dark:text-stone-400">
+              / 250 kcal
             </span>
           </div>
+          <span className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80] block pt-0.5">
+            {language === 'id'
+              ? `${highProteinCount} menu tinggi protein (>=20g)`
+              : `${highProteinCount} high-protein dishes (>=20g)`}
+          </span>
+        </div>
 
-          {/* Middle: Numbers on shared baseline + Mini Bar Chart on right */}
-          <div className="flex items-end justify-between">
-            <div>
-              <span className="text-sm text-white/80 font-medium block leading-tight">
-                {t('totalFoods') || (language === 'id' ? 'Total Makanan' : 'Total foods')}
-              </span>
-              <span className="text-3xl sm:text-[36px] font-bold text-white tracking-tight tabular-nums leading-none block mt-2">
-                {animatedFoodCount}
-              </span>
-            </div>
+        <div className="flex items-end space-x-1.5 h-12 shrink-0 pb-0.5">
+          {energyBars.map((h, i) => (
+            <span
+              key={i}
+              style={{ height: `${h}px` }}
+              className={`w-2 rounded-full origin-bottom transition-transform duration-200 group-hover:scale-y-105 ${
+                i === 0 || i === 3
+                  ? 'bg-[#DC2626] dark:bg-[#FF6B57]'
+                  : i === 2
+                  ? 'bg-[#0B1B10] dark:bg-white'
+                  : 'bg-[#E5EAE6] dark:bg-[#2A342B]'
+              }`}
+            />
+          ))}
+        </div>
+      </Link>
 
-            {/* Mini Bar Chart: 10 bars, 7px wide, 3px gap, 50px tall, last bar brightest */}
-            <div className="flex items-end space-x-[3px] h-[50px] pb-0.5 shrink-0">
-              {totalFoodBars.map((heightPx, idx) => {
-                const isLast = idx === totalFoodBars.length - 1;
-                const opacityClass = isLast
-                  ? 'bg-[#B8FF3B] shadow-[0_0_10px_rgba(184,255,59,0.6)]'
-                  : idx >= 7
-                  ? 'bg-[#B8FF3B]/80'
-                  : idx >= 4
-                  ? 'bg-[#B8FF3B]/50'
-                  : 'bg-[#B8FF3B]/30';
-
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      height: isLoaded ? `${heightPx}px` : '4px',
-                      transitionDelay: `${idx * 30}ms`,
-                    }}
-                    className={`w-[6px] sm:w-[7px] rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${opacityClass}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Bottom: Muted Caption */}
-          <p className="text-xs text-white/70 font-medium leading-tight">
-            {language === 'id' ? 'Katalog terverifikasi' : 'Verified catalog'}
-          </p>
-        </Link>
-
-        {/* ── CARD 2: PENDING REQUESTS (White Card, Outlined Review Button, Pulsing Dot, Lime Mini Bars) ── */}
-        <Link
-          to="/food-requests"
-          className="rounded-[24px] p-6 sm:p-6.5 bg-white dark:bg-[#141C16] text-stone-900 dark:text-white shadow-soft hover-card-lift flex flex-col justify-between cursor-pointer border-0 min-h-[190px] animate-card-rise stagger-2 group"
-        >
-          {/* Top: Icon circle + Real outlined pill button with pulsing dot & sliding arrow */}
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-full bg-[#EDF7E7] dark:bg-[#1C2C1F] flex items-center justify-center text-[#16A34A] dark:text-[#B8FF3B] shrink-0">
-              <Clock className="w-5 h-5 stroke-[1.8]" />
-            </div>
-
-            {/* Real Outlined Pill Button (Hover fills lime, arrow slides 3px) */}
-            <div className="px-3.5 py-1.5 rounded-full border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141C16] group-hover:bg-[#B8FF3B] group-hover:text-[#0C2417] group-hover:border-[#B8FF3B] text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center space-x-1.5 transition-all shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-[#16A34A] dark:bg-[#B8FF3B] group-hover:bg-[#0C2417] animate-live-pulse" />
-              <span>{t('review') || (language === 'id' ? 'Tinjau' : 'Review')}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#0C2417] group-hover:translate-x-[3px] transition-transform duration-200" />
-            </div>
-          </div>
-
-          {/* Middle: Numbers on shared baseline + Lime Mini Bars on White */}
-          <div className="flex items-end justify-between">
-            <div>
-              <span className="text-sm text-stone-600 dark:text-stone-300 font-medium block leading-tight">
-                {t('pendingRequests') || (language === 'id' ? 'Permintaan Menunggu' : 'Pending requests')}
-              </span>
-              <span className="text-3xl sm:text-[36px] font-bold text-stone-900 dark:text-white tracking-tight tabular-nums leading-none block mt-2">
-                {pendingCount}
-              </span>
-            </div>
-
-            {/* Lime Mini Bars on White: 10 bars, 7px wide, 3px gap, 50px tall */}
-            <div className="flex items-end space-x-[3px] h-[50px] pb-0.5 shrink-0">
-              {pendingBars.map((heightPx, idx) => {
-                const isLast = idx === pendingBars.length - 1;
-                const opacityClass = isLast
-                  ? 'bg-[#16A34A] dark:bg-[#B8FF3B]'
-                  : idx >= 7
-                  ? 'bg-[#16A34A]/80 dark:bg-[#B8FF3B]/80'
-                  : idx >= 4
-                  ? 'bg-[#16A34A]/50 dark:bg-[#B8FF3B]/50'
-                  : 'bg-[#16A34A]/30 dark:bg-[#B8FF3B]/30';
-
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      height: isLoaded ? `${heightPx}px` : '4px',
-                      transitionDelay: `${idx * 30}ms`,
-                    }}
-                    className={`w-[6px] sm:w-[7px] rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${opacityClass}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Bottom: Muted Caption */}
-          <p className="text-xs text-stone-500 dark:text-stone-400 font-medium leading-tight">
-            {language === 'id' ? 'Perlu tindakan review' : 'Needs review action'}
-          </p>
-        </Link>
-
-        {/* ── CARD 3: APPROVED REQUESTS (White Card, No Redundant Pill, Mini Bars) ── */}
-        <Link
-          to="/food-requests"
-          className="rounded-[24px] p-6 sm:p-6.5 bg-white dark:bg-[#141C16] text-stone-900 dark:text-white shadow-soft hover-card-lift flex flex-col justify-between cursor-pointer border-0 min-h-[190px] animate-card-rise stagger-3 group"
-        >
-          {/* Top: Icon circle + Trend indicator (no redundant "Approved" pill) */}
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-full bg-[#EDF7E7] dark:bg-[#1C2C1F] flex items-center justify-center text-[#16A34A] dark:text-[#B8FF3B] shrink-0">
-              <CheckCircle2 className="w-5 h-5 stroke-[1.8]" />
-            </div>
-
-            {/* Subtle trend indicator instead of redundant badge */}
-            <span className="text-xs text-stone-600 dark:text-stone-300 font-semibold">
-              ↗ 100% {language === 'id' ? 'selesai' : 'resolution'}
+      {/* ── CARD 3: CATEGORIES & ACTIVE USERS (Light Paper Card) ─ */}
+      <Link
+        to="/categories"
+        className="rounded-[22px] p-6 bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] hover:border-[#16A34A]/40 hover-card-lift flex items-end justify-between min-h-[132px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E]"
+      >
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-[#526056] dark:text-stone-400 block">
+            {language === 'id' ? 'Kategori & Pengguna Aktif' : 'Categories & Active Users'}
+          </span>
+          <div className="flex items-baseline space-x-2 leading-none">
+            <span className="text-[30px] font-bold tracking-tight tabular-nums text-[#111813] dark:text-white">
+              {animatedCategories} {language === 'id' ? 'grup' : 'groups'}
+            </span>
+            <span className="text-xs font-medium text-[#526056] dark:text-stone-400 tabular-nums">
+              · {animatedUsers} {language === 'id' ? 'pengguna' : 'users'}
             </span>
           </div>
+          <span className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80] block pt-0.5">
+            {language === 'id'
+              ? 'Kuota gratis: 3 scan/hari · 1/minggu'
+              : 'Free quota: 3 scans/day · 1/week'}
+          </span>
+        </div>
 
-          {/* Middle: Numbers on shared baseline + Mini Bar Chart on right */}
-          <div className="flex items-end justify-between">
-            <div>
-              <span className="text-sm text-stone-600 dark:text-stone-300 font-medium block leading-tight">
-                {t('approvedRequests') || (language === 'id' ? 'Permintaan Disetujui' : 'Approved requests')}
-              </span>
-              <span className="text-3xl sm:text-[36px] font-bold text-stone-900 dark:text-white tracking-tight tabular-nums leading-none block mt-2">
-                {approvedCount}
-              </span>
-            </div>
-
-            {/* Dark Green Mini Bars: 10 bars, 7px wide, 3px gap, 50px tall */}
-            <div className="flex items-end space-x-[3px] h-[50px] pb-0.5 shrink-0">
-              {approvedBars.map((heightPx, idx) => {
-                const isLast = idx === approvedBars.length - 1;
-                const opacityClass = isLast
-                  ? 'bg-[#18261B] dark:bg-[#B8FF3B]'
-                  : idx >= 7
-                  ? 'bg-[#18261B]/80 dark:bg-[#344C3A]'
-                  : idx >= 4
-                  ? 'bg-[#18261B]/50 dark:bg-[#283C2D]'
-                  : 'bg-[#18261B]/25 dark:bg-[#1C2C20]';
-
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      height: isLoaded ? `${heightPx}px` : '4px',
-                      transitionDelay: `${idx * 30}ms`,
-                    }}
-                    className={`w-[6px] sm:w-[7px] rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${opacityClass}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Bottom: Muted Caption */}
-          <p className="text-xs text-stone-500 dark:text-stone-400 font-medium leading-tight">
-            {language === 'id' ? 'Disetujui ke katalog publik' : 'Approved to catalog'}
-          </p>
-        </Link>
-      </div>
+        <div className="flex items-end space-x-1.5 h-12 shrink-0 pb-0.5">
+          {userBars.map((h, i) => (
+            <span
+              key={i}
+              style={{ height: `${h}px` }}
+              className={`w-2 rounded-full origin-bottom transition-transform duration-200 group-hover:scale-y-105 ${
+                i === 0 || i === 2 ? 'bg-[#22C55E]' : 'bg-[#86EFAC] dark:bg-[#1E4728]'
+              }`}
+            />
+          ))}
+        </div>
+      </Link>
     </section>
   );
 };

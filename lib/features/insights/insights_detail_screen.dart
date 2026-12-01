@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/services/ai_insights_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../dashboard/providers/profile_provider.dart';
 import '../diary/food_diary_screen.dart';
+import '../premium/premium_paywall_screen.dart';
+import '../premium/providers/entitlement_provider.dart';
+import '../premium/widgets/contextual_paywall_sheet.dart';
 import 'models/insights_state.dart';
 import 'providers/insights_provider.dart';
 import 'widgets/ai_coach_report_section.dart';
@@ -74,6 +78,7 @@ class InsightsDetailScreen extends ConsumerWidget {
 
     final profile = ref.watch(userProfileProvider);
     final insightsState = ref.watch(insightsProvider);
+    final quotaState = ref.watch(quotaProvider);
     final targetCalories = profile.dailyCalorieTarget;
     final history = insightsState.calorieHistory;
 
@@ -736,10 +741,47 @@ class InsightsDetailScreen extends ConsumerWidget {
             report: insightsState.aiReport,
             isLoading: insightsState.isLoadingAiReport,
             isDark: isDark,
-            onRefresh: () => ref.read(insightsProvider.notifier).fetchAiReport(
-                  forceRefresh: true,
-                  locale: context.locale.languageCode,
-                ),
+            quota: quotaState.generateInsights,
+            onUpgradeTap: () => PremiumPaywallScreen.show(context),
+            onRefresh: () async {
+              final q = ref.read(quotaProvider);
+              if (!q.isPremium &&
+                  q.generateInsights.isLoaded &&
+                  q.generateInsights.isExhausted) {
+                ContextualPaywallSheet.show(
+                  context,
+                  type: ContextualPaywallType.aiInsightsLimit,
+                  quota: q.generateInsights,
+                );
+                return;
+              }
+              final errType =
+                  await ref.read(insightsProvider.notifier).fetchAiReport(
+                        forceRefresh: true,
+                        locale: context.locale.languageCode,
+                      );
+              if (!context.mounted) return;
+              if (errType == AiInsightErrorType.quotaExceeded) {
+                ContextualPaywallSheet.show(
+                  context,
+                  type: ContextualPaywallType.aiInsightsLimit,
+                  quota: ref.read(quotaProvider).generateInsights,
+                );
+              } else if (errType == AiInsightErrorType.network ||
+                  errType == AiInsightErrorType.server ||
+                  errType == AiInsightErrorType.authExpired) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      errType == AiInsightErrorType.authExpired
+                          ? 'diary.authExpired'.tr()
+                          : 'diary.networkErrorRetry'.tr(),
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            },
           ),
 
           // ── VISUAL PAUSE BEFORE FINAL ACTION (56px) ───────────────────

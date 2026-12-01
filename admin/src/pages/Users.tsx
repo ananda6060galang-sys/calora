@@ -2,18 +2,15 @@ import React, { useState, useMemo } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useThemeLanguage } from '../context/ThemeLanguageContext';
 import { AdminHeader } from '../components/layout/AdminHeader';
+import { Pagination } from '../components/ui/Pagination';
 import {
   Users,
   ShieldCheck,
-  Lock,
   CheckCircle2,
-  Search,
-  ChevronLeft,
-  ChevronRight,
+  Download,
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
-  X,
   Check,
   Minus,
   Ban,
@@ -24,12 +21,11 @@ type SortField = 'name' | 'role' | 'submissions' | 'created_at';
 type SortOrder = 'asc' | 'desc';
 
 export const UsersPage: React.FC = () => {
-  const { users, requests, toggleBlockUser } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { users, requests, toggleBlockUser, searchQuery } = useAdmin();
+  const { t, language } = useThemeLanguage();
 
   const [localSearch, setLocalSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'user'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
+  const [directoryTab, setDirectoryTab] = useState<'all' | 'active' | 'admin' | 'pro' | 'blocked'>('all');
   const [sortField, setSortField] = useState<SortField>('created_at');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
@@ -54,18 +50,21 @@ export const UsersPage: React.FC = () => {
 
   // Filtering
   const filteredUsers = useMemo(() => {
+    const q = (localSearch || searchQuery).toLowerCase().trim();
     return users.filter((u) => {
-      const matchRole = roleFilter === 'all' || u.role === roleFilter;
-      const matchStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'active' && !u.is_blocked) ||
-        (statusFilter === 'blocked' && !!u.is_blocked);
+      const matchTab =
+        directoryTab === 'all' ||
+        (directoryTab === 'active' && !u.is_blocked) ||
+        (directoryTab === 'admin' && u.role === 'admin') ||
+        (directoryTab === 'pro' && !!u.is_premium) ||
+        (directoryTab === 'blocked' && !!u.is_blocked);
       const matchSearch =
-        u.name.toLowerCase().includes(localSearch.toLowerCase()) ||
-        (u.email && u.email.toLowerCase().includes(localSearch.toLowerCase()));
-      return matchRole && matchStatus && matchSearch;
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        (u.email && u.email.toLowerCase().includes(q));
+      return matchTab && matchSearch;
     });
-  }, [users, roleFilter, statusFilter, localSearch]);
+  }, [users, directoryTab, localSearch, searchQuery]);
 
   // Sorting
   const sortedUsers = useMemo(() => {
@@ -129,6 +128,7 @@ export const UsersPage: React.FC = () => {
   const totalAdmins = users.filter((u) => u.role === 'admin').length;
   const totalActive = users.filter((u) => !u.is_blocked).length;
   const totalBlocked = users.filter((u) => !!u.is_blocked).length;
+  const totalPro = users.filter((u) => !!u.is_premium).length;
 
   const handleExecuteBlockAction = async () => {
     if (!targetUserForBlock) return;
@@ -143,220 +143,167 @@ export const UsersPage: React.FC = () => {
     }
   };
 
+  const handleExportDirectory = () => {
+    const headers = ['Name', 'Email', 'Role', 'Plan Tier', 'Status', 'Submissions'];
+    const rows = sortedUsers.map((u) => [
+      `"${(u.name || '').replace(/"/g, '""')}"`,
+      `"${(u.email || '').replace(/"/g, '""')}"`,
+      u.role,
+      u.is_premium ? 'Calora Pro' : 'Free Tier',
+      u.is_blocked ? 'blocked' : 'active',
+      String(userSubmissionCounts[u.id] || 0),
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `calora-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6 animate-fade-in font-sans pb-12">
-      {/* ── HEADER ─────────────────────────────────────────────────── */}
+      {/* ── HEADER WITH SEARCH + EXPORT DIRECTORY ──────────────────── */}
       <AdminHeader
-        title={t('usersPageTitle')}
-        subtitle={t('usersPageSubtitle')}
-        showSearch={false}
+        title={language === 'id' ? 'Pengguna & Pro' : 'Users & Pro'}
+        actionLabel={language === 'id' ? 'Ekspor Direktori' : 'Export Directory'}
+        actionIcon={Download}
+        onAction={handleExportDirectory}
+        showSearch={true}
+        searchValue={localSearch}
+        onSearchChange={(val) => {
+          setLocalSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={
+          language === 'id'
+            ? 'Cari nama, email, atau paket Pro...'
+            : 'Search name, email, or Pro tier...'
+        }
       />
 
-      {/* ── 4 STAT CARDS ────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
-        {/* Card 1: Total Users */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#B8FF3B] text-[#0C2417]">
-            <Users className="w-4.5 h-4.5 stroke-[1.8]" />
+      {/* ── 4-CARD CALORA PAGE 1 KPI STRIP ─────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {language === 'id' ? 'Total Pengguna' : 'Registered Users'}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {users.length.toLocaleString()}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {users.length.toLocaleString()}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('userDirectory')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#0B1B10] text-[#4ADE80] dark:bg-[#B8FF3B] dark:text-[#0C2417] flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 2: Staff Administrators */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#F2F5F0] dark:bg-[#1C261F] text-[#111111] dark:text-[#E2E8DF]">
-            <ShieldCheck className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              Administrator
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {totalAdmins}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {totalAdmins}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('administrator')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#F4F7F4] dark:bg-[#202820] text-[#3F4E43] dark:text-[#D4E2D5] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 3: Active Members */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#F2F5F0] dark:bg-[#1C261F] text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {t('active')}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {totalActive}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {totalActive}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('active')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#EBF7EA] dark:bg-[#163220] text-[#15803D] dark:text-[#4ADE80] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 4: Blocked Members */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400">
-            <Ban className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              Calora Pro
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {totalPro}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {totalBlocked}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('blocked')}
-          </span>
-        </div>
-      </div>
-
-      {/* ── PRIVACY NOTE ────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between p-4.5 rounded-[20px] bg-[#EBF7EA] dark:bg-[#14331C]/60 border border-[#D5EED1] dark:border-[#234B2D] text-sm">
-        <div className="flex items-center space-x-3">
-          <div className="w-7 h-7 rounded-full bg-[#16A34A] text-white flex items-center justify-center text-xs shrink-0">
-            <Lock className="w-4 h-4 stroke-[2]" />
+          <div className="w-11 h-11 rounded-full bg-[#F1F7ED] dark:bg-[#163220] text-[#15803D] dark:text-[#B8FF3B] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5 stroke-[1.9]" />
           </div>
-          <p className="text-emerald-950 dark:text-emerald-200 font-medium leading-tight">
-            <strong>RLS Privacy Active:</strong> User food diaries, weight logs, and private health metrics are isolated and not accessible from this console.
-          </p>
         </div>
       </div>
 
       {/* ── USERS TABLE CONTAINER ───────────────────────────────────── */}
-      <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] border border-[#EAEFE8] dark:border-[#212E23] shadow-xs overflow-hidden transition-colors duration-200">
+      <div className="bg-white dark:bg-[#181E19] rounded-[22px] border border-[#E5ECE4] dark:border-[#2A342B] shadow-2xs overflow-hidden transition-colors duration-200">
         {/* TOOLBAR */}
-        <div className="p-4.5 sm:px-6 border-b border-[#F2F5F0] dark:border-[#202C22] flex flex-col md:flex-row md:items-center justify-between gap-3 text-sm">
-          <div className="flex items-center space-x-2">
-            <span className="font-bold text-[#111111] dark:text-[#F3F5EF]">
-              {totalEntries} {t('userDirectory')}
-            </span>
+        <div className="px-6 py-5 border-b border-[#EAECE8] dark:border-[#212E23] flex flex-col md:flex-row md:items-center justify-between gap-3 text-sm">
+          <div>
+            <h3 className="font-bold text-base text-[#0B1B10] dark:text-[#F3F5EF]">
+              {language === 'id' ? 'Direktori Pengguna & Akses Pro' : 'User Directory & Pro Access'}
+            </h3>
+            <p className="text-xs text-[#6F7E72] dark:text-[#98A89A] mt-0.5">
+              {totalEntries}{' '}
+              {language === 'id'
+                ? 'profil Supabase & status is_premium'
+                : 'Supabase profiles & is_premium entitlement overview'}
+            </p>
           </div>
 
           <div className="flex items-center flex-wrap gap-2.5">
-            {/* Search */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-stone-400 dark:text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.8]" />
-              <input
-                type="text"
-                value={localSearch}
-                onChange={(e) => {
-                  setLocalSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder={t('searchPlaceholder')}
-                className="bg-white dark:bg-[#181E19] border border-gray-200 dark:border-[#263226] text-sm text-[#111111] dark:text-[#F3F5EF] placeholder-stone-500 dark:placeholder-stone-400 rounded-full pl-10 pr-8 py-2 focus:outline-none focus:ring-1 focus:ring-[#B8FF3B] w-56 transition-colors shadow-2xs"
-              />
-              {localSearch && (
+            <div className="inline-flex items-center space-x-1 p-1 bg-[#F4F7F4] dark:bg-[#202820] rounded-[12px] border border-[#DCE5DD] dark:border-[#2D382D] text-xs font-semibold overflow-x-auto">
+              {[
+                { key: 'all' as const, label: `${t('all')} (${users.length})` },
+                { key: 'active' as const, label: `${t('active')} (${totalActive})` },
+                { key: 'admin' as const, label: `Admin (${totalAdmins})` },
+                { key: 'pro' as const, label: `Pro Tier (${totalPro})` },
+                ...(totalBlocked > 0
+                  ? [{ key: 'blocked' as const, label: `${t('blocked')} (${totalBlocked})` }]
+                  : []),
+              ].map((tab) => (
                 <button
-                  onClick={() => setLocalSearch('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-white cursor-pointer"
+                  key={tab.key}
+                  onClick={() => {
+                    setDirectoryTab(tab.key);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer ${
+                    directoryTab === tab.key
+                      ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                      : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5 stroke-[2]" />
+                  {tab.label}
                 </button>
-              )}
-            </div>
-
-            {/* Role Filter Pills */}
-            <div className="flex items-center space-x-1 p-0.5 bg-gray-100 dark:bg-[#202820] rounded-full border border-gray-200 dark:border-[#2D382D] text-sm font-semibold">
-              <button
-                onClick={() => {
-                  setRoleFilter('all');
-                  setCurrentPage(1);
-                }}
-                className={`px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
-                  roleFilter === 'all'
-                    ? 'bg-white dark:bg-[#181E19] text-[#111111] dark:text-[#F3F5EF] shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
-                }`}
-              >
-                {t('all')}
-              </button>
-              <button
-                onClick={() => {
-                  setRoleFilter('admin');
-                  setCurrentPage(1);
-                }}
-                className={`px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
-                  roleFilter === 'admin'
-                    ? 'bg-[#B8FF3B] text-[#0C2417] shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-[#111111] dark:text-stone-400 dark:hover:text-white'
-                }`}
-              >
-                {t('administrator')}
-              </button>
-              <button
-                onClick={() => {
-                  setRoleFilter('user');
-                  setCurrentPage(1);
-                }}
-                className={`px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
-                  roleFilter === 'user'
-                    ? 'bg-[#16A34A] dark:bg-[#3DDC84] text-white dark:text-[#0C2417] shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
-                }`}
-              >
-                {t('member')}
-              </button>
-            </div>
-
-            {/* Status Filter Pills */}
-            <div className="flex items-center space-x-1 p-0.5 bg-gray-100 dark:bg-[#202820] rounded-full border border-gray-200 dark:border-[#2D382D] text-sm font-semibold">
-              <button
-                onClick={() => {
-                  setStatusFilter('all');
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-full transition-all cursor-pointer ${
-                  statusFilter === 'all'
-                    ? 'bg-white dark:bg-[#181E19] text-[#111111] dark:text-[#F3F5EF] shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
-                }`}
-              >
-                {t('statusFilterAll')}
-              </button>
-              <button
-                onClick={() => {
-                  setStatusFilter('active');
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-full transition-all cursor-pointer ${
-                  statusFilter === 'active'
-                    ? 'bg-[#16A34A] dark:bg-[#3DDC84] text-white dark:text-[#0C2417] shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
-                }`}
-              >
-                {t('statusFilterActive')}
-              </button>
-              <button
-                onClick={() => {
-                  setStatusFilter('blocked');
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-full transition-all cursor-pointer ${
-                  statusFilter === 'blocked'
-                    ? 'bg-rose-600 text-white shadow-2xs font-bold'
-                    : 'text-stone-600 hover:text-rose-600 dark:text-stone-400 dark:hover:text-rose-400'
-                }`}
-              >
-                {t('statusFilterBlocked')}
-              </button>
+              ))}
             </div>
           </div>
         </div>
 
         {/* ── SELECTION BAR ─────────────────────────────────────────── */}
         {selectedIds.length > 0 && (
-          <div className="p-3.5 mx-4 my-3 bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl flex items-center justify-between flex-wrap gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+          <div className="p-3.5 mx-4 my-3 bg-[#EDF4ED] dark:bg-[#152B1E] border border-[#CDE6CE] dark:border-[#24472D] rounded-xl flex items-center justify-between flex-wrap gap-2 animate-row-in">
             <div className="flex items-center space-x-2.5">
-              <span className="w-5.5 h-5.5 rounded-full bg-[#16A34A] text-white text-xs font-bold flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full bg-[#0B1B10] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417] text-xs font-bold flex items-center justify-center">
                 {selectedIds.length}
               </span>
-              <span className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+              <span className="text-sm font-semibold text-[#0B1B10] dark:text-white">
                 {selectedIds.length} {t('itemsSelected')}
               </span>
             </div>
 
             <button
               onClick={() => setSelectedIds([])}
-              className="px-3.5 py-2 rounded-xl border border-stone-300 dark:border-stone-600 hover:bg-white dark:hover:bg-[#1A241E] text-sm font-medium text-stone-700 dark:text-stone-300 transition-colors cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-[#C5D9C6] dark:border-[#24472D] hover:bg-white dark:hover:bg-[#1A241E] text-sm font-medium text-[#2E4A33] dark:text-[#A3C2A8] transition-colors cursor-pointer"
             >
               {t('deselectAll')}
             </button>
@@ -374,9 +321,9 @@ export const UsersPage: React.FC = () => {
                     aria-label="Select all users on this page"
                     className={`w-4 h-4 rounded flex items-center justify-center transition-all cursor-pointer mx-auto ${
                       isAllPaginatedSelected
-                        ? 'bg-[#111111] dark:bg-white text-white dark:text-[#111111]'
+                        ? 'bg-[#16A34A] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417]'
                         : isSomePaginatedSelected
-                        ? 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-white'
+                        ? 'bg-emerald-100 dark:bg-[#163220] text-[#15803D] dark:text-[#B8FF3B]'
                         : 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1A241E]'
                     }`}
                   >
@@ -413,6 +360,7 @@ export const UsersPage: React.FC = () => {
                     )}
                   </div>
                 </th>
+                <th className="py-3.5 px-4">{language === 'id' ? 'Paket' : 'Plan Tier'}</th>
                 <th className="py-3.5 px-4">{t('accountStatus')}</th>
                 <th
                   onClick={() => handleSort('submissions')}
@@ -447,7 +395,7 @@ export const UsersPage: React.FC = () => {
             <tbody className="divide-y divide-[#F2F5F0] dark:divide-[#202C22]">
               {paginatedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm text-stone-400 dark:text-stone-500">
+                  <td colSpan={8} className="py-12 text-center text-sm text-stone-400 dark:text-stone-500">
                     No accounts found matching search criteria.
                   </td>
                 </tr>
@@ -469,7 +417,7 @@ export const UsersPage: React.FC = () => {
                           aria-label={`Select ${u.name}`}
                           className={`w-4 h-4 rounded flex items-center justify-center transition-all cursor-pointer mx-auto ${
                             isChecked
-                              ? 'bg-[#111111] dark:bg-white text-white dark:text-[#111111]'
+                              ? 'bg-[#16A34A] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417]'
                               : 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1A241E]'
                           }`}
                         >
@@ -482,12 +430,12 @@ export const UsersPage: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div className="flex items-center space-x-3">
                           <div
-                            className={`relative w-8.5 h-8.5 rounded-full flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden ${
+                            className={`relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden ${
                               u.role === 'admin'
-                                ? 'bg-[#0B2114] text-[#B8FF3B] ring-1 ring-[#B8FF3B]'
+                                ? 'bg-[#0B2114] text-[#B8FF3B]'
                                 : u.is_blocked
                                 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
-                                : 'bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84]'
+                                : 'bg-emerald-50 dark:bg-[#163220] border border-emerald-200 dark:border-[#24472D] text-[#16A34A] dark:text-[#4ADE80]'
                             }`}
                           >
                             {u.avatar_url ? (
@@ -503,7 +451,7 @@ export const UsersPage: React.FC = () => {
                             <span>{u.name?.[0]?.toUpperCase() || 'U'}</span>
                           </div>
                           <div>
-                            <p className="font-semibold text-sm text-[#111111] dark:text-[#F3F5EF]">
+                            <p className="font-semibold text-sm text-[#0B1B10] dark:text-[#F3F5EF]">
                               {u.name}
                             </p>
                             <p className="text-xs text-stone-500 dark:text-stone-400 font-medium truncate max-w-[220px]" title={u.email}>
@@ -515,10 +463,10 @@ export const UsersPage: React.FC = () => {
 
                       <td className="py-3.5 px-4">
                         <span
-                          className={`inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full ${
+                          className={`inline-flex items-center px-2.5 py-0.5 text-xs font-semibold rounded-full border ${
                             u.role === 'admin'
-                              ? 'bg-[#B8FF3B] text-[#0C2417] font-bold'
-                              : 'bg-gray-100 dark:bg-[#202820] text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-[#2D382D]'
+                              ? 'bg-[#0B1B10] border-[#0B1B10] text-[#B8FF3B] dark:bg-[#B8FF3B] dark:border-[#B8FF3B] dark:text-[#0C2417]'
+                              : 'bg-[#F4F7F4] dark:bg-[#202820] text-[#5E6D61] dark:text-[#98A89A] border-[#DCE5DD] dark:border-[#2D382D]'
                           }`}
                         >
                           {u.role === 'admin' ? t('administrator') : t('member')}
@@ -526,37 +474,49 @@ export const UsersPage: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
+                        {u.is_premium ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0B1B10] text-[#4ADE80] dark:bg-[#B8FF3B] dark:text-[#0C2417]">
+                            Calora Pro
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F4F7F4] dark:bg-[#202820] text-[#5E6D61] dark:text-[#98A89A] border border-[#DCE5DD] dark:border-[#2D382D]">
+                            {language === 'id' ? 'Gratis' : 'Free Tier'}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4">
                         {u.is_blocked ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/40">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/40">
                             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5"></span>
                             {t('blocked')}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-[#14331C] text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5"></span>
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-[#14331C] text-[#15803D] dark:text-[#4ADE80] border border-emerald-200 dark:border-[#24472D]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] dark:bg-[#4ADE80] mr-1.5"></span>
                             {t('active')}
                           </span>
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 font-bold text-sm text-[#111111] dark:text-white">
+                      <td className="py-3.5 px-4 font-bold text-sm text-[#0B1B10] dark:text-white">
                         {submissionCount}
                       </td>
 
-                      <td className="py-3.5 px-6 text-stone-600 dark:text-stone-300 font-medium text-xs">
+                      <td className="py-3.5 px-6 text-[#6F7E72] dark:text-[#98A89A] font-medium text-xs">
                         {u.created_at ? new Date(u.created_at).toLocaleDateString() : 'Active member'}
                       </td>
 
                       {/* Action Column */}
                       <td className="py-3.5 px-4 text-right">
                         {u.role === 'admin' ? (
-                          <span className="text-xs text-stone-400 dark:text-stone-500 italic">
+                          <span className="text-xs text-[#8E9B90] dark:text-[#6B7E6E] italic">
                             {t('administrator')}
                           </span>
                         ) : u.is_blocked ? (
                           <button
                             onClick={() => setTargetUserForBlock({ user: u, action: 'unblock' })}
-                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 transition-colors cursor-pointer"
+                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-[#14331C] text-[#15803D] dark:text-[#4ADE80] hover:bg-emerald-100 dark:hover:bg-[#1A3F23] border border-emerald-200 dark:border-[#24472D] transition-colors cursor-pointer"
                             title={t('unblockUser')}
                           >
                             <CheckCircle2 className="w-3.5 h-3.5 stroke-[2]" />
@@ -565,7 +525,7 @@ export const UsersPage: React.FC = () => {
                         ) : (
                           <button
                             onClick={() => setTargetUserForBlock({ user: u, action: 'block' })}
-                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 border border-rose-200 dark:border-rose-800 transition-colors cursor-pointer"
+                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 border border-rose-200 dark:border-rose-800 transition-colors cursor-pointer"
                             title={t('blockUser')}
                           >
                             <Ban className="w-3.5 h-3.5 stroke-[2]" />
@@ -581,49 +541,16 @@ export const UsersPage: React.FC = () => {
           </table>
         </div>
 
-        {/* PAGINATION */}
-        {totalPages > 1 && (
-          <div className="p-4 border-t border-[#F2F5F0] dark:border-[#202C22] flex items-center justify-between text-sm text-stone-600 dark:text-stone-400">
-            <span>
-              {t('showingText')} {Math.min(totalEntries, (validCurrentPage - 1) * pageSize + 1)} {t('toText')}{' '}
-              {Math.min(totalEntries, validCurrentPage * pageSize)} {t('ofText')} {totalEntries} {t('entriesText')}
-            </span>
-
-            <div className="flex items-center space-x-1">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={validCurrentPage === 1}
-                aria-label="Previous page"
-                className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-[#202820] transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 stroke-[2]" />
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => setCurrentPage(page)}
-                  className={`w-8.5 h-8.5 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-                    page === validCurrentPage
-                      ? 'bg-[#B8FF3B] text-[#0C2417] shadow-2xs font-bold'
-                      : 'hover:bg-gray-50 dark:hover:bg-[#202820] text-stone-600 dark:text-stone-400'
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={validCurrentPage === totalPages}
-                aria-label="Next page"
-                className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-[#202820] transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4 stroke-[2]" />
-              </button>
-            </div>
-          </div>
-        )}
+        <Pagination
+          currentPage={validCurrentPage}
+          totalPages={totalPages}
+          totalEntries={totalEntries}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel={
+            language === 'id' ? 'pengguna' : 'accounts'
+          }
+        />
       </div>
 
       {/* ── CONFIRMATION MODAL ────────────────────────────────────── */}
@@ -676,7 +603,7 @@ export const UsersPage: React.FC = () => {
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 flex items-center space-x-1.5 ${
                   targetUserForBlock.action === 'block'
                     ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                    : 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+                    : 'bg-[#16A34A] hover:bg-emerald-700 dark:bg-[#B8FF3B] dark:hover:bg-[#a6eb30] dark:text-[#0C2417] text-white'
                 }`}
               >
                 {isActionSubmitting ? (

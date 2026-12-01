@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { useAdmin } from '../context/AdminContext';
 import { useThemeLanguage } from '../context/ThemeLanguageContext';
 import { AdminHeader } from '../components/layout/AdminHeader';
+import { Pagination } from '../components/ui/Pagination';
 import { FoodFormModal } from '../components/modals/FoodFormModal';
 import { DeleteFoodConfirmModal } from '../components/modals/DeleteFoodConfirmModal';
 import { Food } from '../types';
@@ -11,7 +12,6 @@ import {
   Folder,
   Flame,
   Zap,
-  Search,
   X,
   Plus,
   ChevronUp,
@@ -19,8 +19,6 @@ import {
   ChevronsUpDown,
   Pencil,
   Trash2,
-  ChevronLeft,
-  ChevronRight,
   Check,
   Minus,
 } from 'lucide-react';
@@ -29,13 +27,14 @@ type SortField = 'name' | 'category' | 'calories' | 'created_at';
 type SortOrder = 'asc' | 'desc';
 
 export const Foods: React.FC = () => {
-  const { foods, categories, deleteFood, deleteFoods } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { foods, categories, deleteFood, deleteFoods, searchQuery } = useAdmin();
+  const { t, language } = useThemeLanguage();
   const { handleOpenFoodModal } = useOutletContext<{
     handleOpenFoodModal: () => void;
   }>();
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [sourceTab, setSourceTab] = useState<'all' | 'barcodes'>('all');
   const [foodCategoryFilter, setFoodCategoryFilter] = useState('all');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
@@ -100,21 +99,34 @@ export const Foods: React.FC = () => {
     return foods.filter((f) => f.protein_g >= 20).length;
   }, [foods]);
 
-  // Filtered & Sorted Foods
+  const isCuratedSource = (src?: string) =>
+    !src || src === 'admin_curated' || src === 'curated' || src === 'calora_curated';
+
+  const barcodeItemsCount = useMemo(
+    () => foods.filter((f) => !isCuratedSource(f.source)).length,
+    [foods]
+  );
+
+  // Filtered & Sorted Foods (responds to both local searchTerm and sidebar/global searchQuery)
   const processedFoods = useMemo(() => {
+    const q = (searchTerm || searchQuery).toLowerCase().trim();
     return foods
       .filter((food) => {
+        const matchesSource =
+          sourceTab === 'all' || !isCuratedSource(food.source);
+
         const matchesSearch =
-          !searchTerm ||
-          food.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          (food.category && food.category.toLowerCase().includes(searchTerm.toLowerCase()));
+          !q ||
+          food.name.toLowerCase().includes(q) ||
+          (food.category && food.category.toLowerCase().includes(q)) ||
+          (food.source && food.source.toLowerCase().includes(q));
 
         const matchesCategory =
           foodCategoryFilter === 'all' ||
           food.category === foodCategoryFilter ||
           food.category_id === foodCategoryFilter;
 
-        return matchesSearch && matchesCategory;
+        return matchesSource && matchesSearch && matchesCategory;
       })
       .sort((a, b) => {
         let comparison = 0;
@@ -127,7 +139,7 @@ export const Foods: React.FC = () => {
         }
         return sortOrder === 'asc' ? comparison : -comparison;
       });
-  }, [foods, searchTerm, foodCategoryFilter, sortField, sortOrder]);
+  }, [foods, sourceTab, searchTerm, searchQuery, foodCategoryFilter, sortField, sortOrder]);
 
   const totalEntries = processedFoods.length;
   const totalPages = Math.ceil(totalEntries / pageSize) || 1;
@@ -159,87 +171,101 @@ export const Foods: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* ── HEADER ──────────────────────────────────────────────────── */}
+    <div className="space-y-6 pb-12">
+      {/* ── HEADER WITH TOP SEARCH BAR ─────────────────────────────── */}
       <AdminHeader
-        title={t('foodsCatalog')}
-        actionLabel={t('addFood')}
+        title={language === 'id' ? 'Makanan & Barcode' : 'Foods & Barcodes'}
+        actionLabel={language === 'id' ? 'Tambah Makanan' : 'Add Food / Barcode'}
         onAction={handleOpenFoodModal}
         actionIcon={Plus}
-        showSearch={false}
+        showSearch={true}
+        searchValue={searchTerm}
+        onSearchChange={(val) => {
+          setSearchTerm(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={
+          language === 'id'
+            ? 'Cari makanan, barcode, kategori...'
+            : 'Search foods, barcodes, categories...'
+        }
       />
 
-      {/* ── 4 STAT CARDS ────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
-        {/* Card 1: Total Foods */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#B8FF3B] text-[#0C2417]">
-            <Utensils className="w-4.5 h-4.5 stroke-[1.8]" />
+      {/* ── 4-CARD CALORA PAGE 1 KPI STRIP ─────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {language === 'id' ? 'Total Makanan' : 'Total Foods'}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {foods.length.toLocaleString()}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {foods.length.toLocaleString()}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('totalFoods')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#0B1B10] text-[#4ADE80] dark:bg-[#B8FF3B] dark:text-[#0C2417] flex items-center justify-center shrink-0">
+            <Utensils className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 2: Total Categories */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#F2F5F0] dark:bg-[#1C261F] text-[#111111] dark:text-[#E2E8DF]">
-            <Folder className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {language === 'id' ? 'Total Kategori' : 'Categories'}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {categories.length}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {categories.length}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            {t('totalCategories')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#F4F7F4] dark:bg-[#202820] text-[#3F4E43] dark:text-[#D4E2D5] flex items-center justify-center shrink-0">
+            <Folder className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 3: Average Calories */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#F2F5F0] dark:bg-[#1C261F] text-amber-600 dark:text-amber-400">
-            <Flame className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {language === 'id' ? 'Rata-rata Kalori' : 'Avg Calories'}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {avgCalories}{' '}
+              <span className="text-sm font-medium text-[#6F7E72] dark:text-[#98A89A]">kcal</span>
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {avgCalories} <span className="text-sm font-normal text-stone-400">kcal</span>
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            Avg {t('calories')}
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#F4F7F4] dark:bg-[#202820] text-[#3F4E43] dark:text-[#D4E2D5] flex items-center justify-center shrink-0">
+            <Flame className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
 
-        {/* Card 4: High Protein */}
-        <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] p-5 sm:p-6 border border-[#EAEFE8] dark:border-[#212E23] shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center text-xs shrink-0 mb-3 bg-[#F2F5F0] dark:bg-[#1C261F] text-emerald-600 dark:text-emerald-400">
-            <Zap className="w-4.5 h-4.5 stroke-[1.8]" />
+        <div className="rounded-[22px] p-5 bg-white dark:bg-[#181E19] border border-[#E5ECE4] dark:border-[#2A342B] flex items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-medium text-[#5E6D61] dark:text-[#98A89A] block">
+              {language === 'id' ? 'Tinggi Protein (>=20g)' : 'High Protein (>=20g)'}
+            </span>
+            <span className="text-[28px] font-bold tracking-tight tabular-nums text-[#0B1B10] dark:text-white leading-tight block mt-1">
+              {highProteinDishes}
+            </span>
           </div>
-          <span className="text-2xl sm:text-3xl font-extrabold text-[#111111] dark:text-[#F3F5EF] tracking-tight block leading-tight">
-            {highProteinDishes}
-          </span>
-          <span className="text-sm font-medium text-stone-600 dark:text-stone-300 block mt-1.5">
-            High Protein (&ge;20g)
-          </span>
+          <div className="w-11 h-11 rounded-full bg-[#EBF7EA] dark:bg-[#163220] text-[#15803D] dark:text-[#4ADE80] flex items-center justify-center shrink-0">
+            <Zap className="w-5 h-5 stroke-[1.9]" />
+          </div>
         </div>
       </div>
 
-      {/* ── TOOLBAR: SEARCH & CATEGORY FILTER ───────────────────────── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* Category Pills */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 max-w-full scrollbar-wide">
+      {/* ── TOOLBAR: CATEGORY PILLS + SOURCE TOGGLE ────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center flex-wrap gap-2">
           <button
             onClick={() => {
               setFoodCategoryFilter('all');
               setCurrentPage(1);
             }}
-            className={`px-4.5 py-2.5 text-sm font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
               foodCategoryFilter === 'all'
-                ? 'bg-[#B8FF3B] text-[#0C2417] font-bold shadow-2xs'
-                : 'bg-white dark:bg-[#181E19] text-stone-600 dark:text-stone-400 border border-[#EAECE8] dark:border-[#263226] hover:text-[#111111] dark:hover:text-white'
+                ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                : 'bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] text-[#5E6D61] dark:text-[#98A89A] hover:text-[#0B1B10] dark:hover:text-white'
             }`}
           >
-            {t('allCategories')}
+            {language === 'id' ? 'Semua Kategori' : 'All Categories'}
           </button>
           {categories.map((c) => (
             <button
@@ -248,10 +274,10 @@ export const Foods: React.FC = () => {
                 setFoodCategoryFilter(c.name);
                 setCurrentPage(1);
               }}
-              className={`px-4.5 py-2.5 text-sm font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 foodCategoryFilter === c.name
-                  ? 'bg-[#B8FF3B] text-[#0C2417] font-bold shadow-2xs'
-                  : 'bg-white dark:bg-[#181E19] text-stone-600 dark:text-stone-400 border border-[#EAECE8] dark:border-[#263226] hover:text-[#111111] dark:hover:text-white'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] text-[#5E6D61] dark:text-[#98A89A] hover:text-[#0B1B10] dark:hover:text-white'
               }`}
             >
               {c.name}
@@ -259,43 +285,68 @@ export const Foods: React.FC = () => {
           ))}
         </div>
 
-        {/* Search */}
-        <div className="relative shrink-0">
-          <Search className="w-4 h-4 text-stone-400 dark:text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.8]" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder={t('searchPlaceholder')}
-            className="bg-[#EFF2EE] dark:bg-[#181E19] border border-[#E0E5DF] dark:border-[#263226] text-sm text-[#111111] dark:text-[#F3F5EF] placeholder-stone-500 dark:placeholder-stone-400 rounded-full pl-10 pr-8 py-2.5 focus:outline-none focus:border-[#B8FF3B] focus:ring-1 focus:ring-[#B8FF3B] w-full sm:w-72 transition-colors shadow-2xs"
-          />
-          {searchTerm && (
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center p-1 rounded-full bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] shrink-0">
             <button
-              onClick={() => setSearchTerm('')}
-              aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-white cursor-pointer"
+              type="button"
+              onClick={() => {
+                setSourceTab('all');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                sourceTab === 'all'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] dark:text-[#98A89A] hover:text-[#0B1B10] dark:hover:text-white'
+              }`}
             >
-              <X className="w-3.5 h-3.5 stroke-[2]" />
+              {language === 'id' ? 'Semua' : 'All'} ({foods.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSourceTab('barcodes');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                sourceTab === 'barcodes'
+                  ? 'bg-[#0B1B10] text-white dark:bg-[#B8FF3B] dark:text-[#0C2417] font-bold'
+                  : 'text-[#5E6D61] dark:text-[#98A89A] hover:text-[#0B1B10] dark:hover:text-white'
+              }`}
+            >
+              Barcodes ({barcodeItemsCount})
+            </button>
+          </div>
+
+          {(searchTerm || sourceTab !== 'all' || foodCategoryFilter !== 'all') && (
+            <button
+              onClick={() => {
+                setSearchTerm('');
+                setSourceTab('all');
+                setFoodCategoryFilter('all');
+                setCurrentPage(1);
+              }}
+              className="text-xs font-semibold text-[#15803D] dark:text-[#B8FF3B] hover:underline shrink-0 cursor-pointer flex items-center space-x-1 px-2"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Reset</span>
             </button>
           )}
         </div>
       </div>
 
       {/* ── FOODS TABLE ─────────────────────────────────────────────── */}
-      <div className="bg-white dark:bg-[#141C17] rounded-[22px] sm:rounded-[24px] border border-[#EAEFE8] dark:border-[#212E23] shadow-xs overflow-hidden transition-colors duration-200">
-        <div className="p-4.5 sm:px-6 border-b border-[#F2F5F0] dark:border-[#202C22] flex items-center justify-between text-sm text-stone-500 dark:text-stone-400">
-          <span className="font-bold text-[#111111] dark:text-[#F3F5EF]">
-            {totalEntries} {t('itemsCataloged')}
+      <div className="bg-white dark:bg-[#181E19] rounded-[22px] border border-[#E5ECE4] dark:border-[#2A342B] shadow-2xs overflow-hidden transition-colors duration-200">
+        <div className="px-6 py-4 border-b border-[#EEF3EE] dark:border-[#243025] flex items-center justify-between gap-3">
+          <span className="text-sm font-bold text-[#0B1B10] dark:text-white">
+            {totalEntries} {language === 'id' ? 'menu' : 'items'}
           </span>
           <button
+            type="button"
             onClick={handleOpenFoodModal}
-            className="text-sm font-bold text-[#16A34A] dark:text-[#B8FF3B] hover:underline cursor-pointer flex items-center space-x-1.5"
+            className="text-xs font-bold text-[#15803D] dark:text-[#B8FF3B] hover:opacity-80 flex items-center space-x-1 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>{t('addFood')}</span>
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{language === 'id' ? 'Tambah Makanan' : 'Add Food'}</span>
           </button>
         </div>
 
@@ -303,7 +354,7 @@ export const Foods: React.FC = () => {
         {selectedIds.length > 0 && (
           <div className="p-3.5 mx-4 my-3 bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl flex items-center justify-between flex-wrap gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
             <div className="flex items-center space-x-2.5">
-              <span className="w-5.5 h-5.5 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">
                 {selectedIds.length}
               </span>
               <span className="text-sm font-semibold text-red-900 dark:text-red-200">
@@ -341,18 +392,18 @@ export const Foods: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto scrollbar-wide">
-            <table className="w-full text-left border-collapse text-sm min-w-[720px]">
+            <table className="w-full text-left border-collapse text-sm min-w-[760px]">
               <thead>
-                <tr className="border-b border-[#F2F5F0] dark:border-[#202C22] text-[13px] font-semibold text-stone-700 dark:text-stone-300">
+                <tr className="border-b border-[#EEF3EE] dark:border-[#243025] text-xs font-semibold text-[#6F7E72] dark:text-[#98A89A]">
                   <th className="py-3.5 px-4 w-10 text-center">
                     <button
                       onClick={toggleSelectAll}
                       aria-label="Select all rows on this page"
                       className={`w-4 h-4 rounded flex items-center justify-center transition-all cursor-pointer mx-auto ${
                         isAllPaginatedSelected
-                          ? 'bg-[#111111] dark:bg-white text-white dark:text-[#111111]'
+                          ? 'bg-[#16A34A] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417]'
                           : isSomePaginatedSelected
-                          ? 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-white'
+                          ? 'bg-emerald-100 dark:bg-[#163220] text-[#15803D] dark:text-white'
                           : 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1A241E]'
                       }`}
                     >
@@ -368,7 +419,7 @@ export const Foods: React.FC = () => {
                     className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
                   >
                     <div className="flex items-center space-x-1">
-                      <span>{t('foodName')}</span>
+                      <span>{language === 'id' ? 'Nama Makanan' : 'Food Name'}</span>
                       {sortField === 'name' ? (
                         sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" />
                       ) : (
@@ -381,7 +432,7 @@ export const Foods: React.FC = () => {
                     className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
                   >
                     <div className="flex items-center space-x-1">
-                      <span>{t('categoryField')}</span>
+                      <span>{language === 'id' ? 'Kategori' : 'Category'}</span>
                       {sortField === 'category' ? (
                         sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" />
                       ) : (
@@ -394,7 +445,7 @@ export const Foods: React.FC = () => {
                     className="py-3.5 px-4 cursor-pointer hover:text-black dark:hover:text-white select-none transition-colors"
                   >
                     <div className="flex items-center space-x-1">
-                      <span>{t('calories')}</span>
+                      <span>{language === 'id' ? 'Kalori' : 'Calories'}</span>
                       {sortField === 'calories' ? (
                         sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#B8FF3B] stroke-[2.2]" />
                       ) : (
@@ -402,21 +453,21 @@ export const Foods: React.FC = () => {
                       )}
                     </div>
                   </th>
-                  <th className="py-3.5 px-4">{t('protein')}</th>
-                  <th className="py-3.5 px-4">{t('carbs')}</th>
-                  <th className="py-3.5 px-4">{t('fat')}</th>
-                  <th className="py-3.5 px-4">{t('servingLabel')}</th>
-                  <th className="py-3.5 px-4 text-center w-20">{t('action')}</th>
+                  <th className="py-3.5 px-4">Protein</th>
+                  <th className="py-3.5 px-4">{language === 'id' ? 'Karbohidrat' : 'Carbs'}</th>
+                  <th className="py-3.5 px-4">{language === 'id' ? 'Lemak' : 'Fat'}</th>
+                  <th className="py-3.5 px-4">{language === 'id' ? 'Label Porsi' : 'Serving'}</th>
+                  <th className="py-3.5 px-4 text-center w-24">{t('action')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F2F5F0] dark:divide-[#202C22]">
+              <tbody className="divide-y divide-[#F0F4F0] dark:divide-[#243025]">
                 {paginatedFoods.map((food) => {
                   const isChecked = selectedIds.includes(food.id);
                   return (
                     <tr
                       key={food.id}
-                      className={`hover:bg-[#F9FBF8] dark:hover:bg-[#19241D] transition-colors group ${
-                        isChecked ? 'bg-green-50/30 dark:bg-[#18231B]/50' : ''
+                      className={`hover:bg-[#FAFCFA] dark:hover:bg-[#19231B] transition-colors group ${
+                        isChecked ? 'bg-[#EDF4ED] dark:bg-[#16291B]' : ''
                       }`}
                     >
                       <td className="py-3.5 px-4 text-center">
@@ -425,7 +476,7 @@ export const Foods: React.FC = () => {
                           aria-label={`Select ${food.name}`}
                           className={`w-4 h-4 rounded flex items-center justify-center transition-all cursor-pointer mx-auto ${
                             isChecked
-                              ? 'bg-[#111111] dark:bg-white text-white dark:text-[#111111]'
+                              ? 'bg-[#16A34A] dark:bg-[#B8FF3B] text-white dark:text-[#0C2417]'
                               : 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1A241E]'
                           }`}
                         >
@@ -435,32 +486,32 @@ export const Foods: React.FC = () => {
                         </button>
                       </td>
 
-                      <td className="py-3.5 px-4 font-semibold text-sm text-[#111111] dark:text-[#F3F5EF] group-hover:text-[#16A34A] dark:group-hover:text-[#B8FF3B] transition-colors">
+                      <td className="py-3.5 px-4 font-semibold text-sm text-[#0B1B10] dark:text-[#FAFAFA]">
                         {food.name}
                       </td>
 
-                      <td className="py-3.5 px-4 text-sm text-stone-700 dark:text-stone-300 font-medium">
+                      <td className="py-3.5 px-4 text-sm text-[#5E6D61] dark:text-stone-300 font-medium">
                         {food.category || 'General'}
                       </td>
 
-                      <td className="py-3.5 px-4 text-sm font-bold text-[#111111] dark:text-white">
+                      <td className="py-3.5 px-4 text-sm font-bold tabular-nums text-[#0B1B10] dark:text-white">
                         {food.calories} kcal
                       </td>
 
-                      <td className="py-3.5 px-4 text-sm text-stone-700 dark:text-stone-300 font-medium">
+                      <td className="py-3.5 px-4 text-xs sm:text-sm font-medium tabular-nums text-[#5E6D61] dark:text-stone-300">
                         {food.protein_g}g
                       </td>
 
-                      <td className="py-3.5 px-4 text-sm text-stone-700 dark:text-stone-300 font-medium">
+                      <td className="py-3.5 px-4 text-xs sm:text-sm font-medium tabular-nums text-[#5E6D61] dark:text-stone-300">
                         {food.carbs_g}g
                       </td>
 
-                      <td className="py-3.5 px-4 text-sm text-stone-700 dark:text-stone-300 font-medium">
+                      <td className="py-3.5 px-4 text-xs sm:text-sm font-medium tabular-nums text-[#5E6D61] dark:text-stone-300">
                         {food.fat_g}g
                       </td>
 
-                      <td className="py-3.5 px-4 text-[13px] text-stone-600 dark:text-stone-300 font-medium">
-                        {food.serving_label || '100g standard'}
+                      <td className="py-3.5 px-4 text-xs sm:text-[13px] text-[#6F7E72] dark:text-stone-400">
+                        {food.serving_label || '100g'}
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
@@ -468,16 +519,16 @@ export const Foods: React.FC = () => {
                           <button
                             onClick={() => handleEdit(food)}
                             title={t('edit')}
-                            className="w-8 h-8 rounded-lg hover:bg-gray-100 dark:hover:bg-[#253628] flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-white transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg hover:bg-[#F1F7ED] dark:hover:bg-[#163220] flex items-center justify-center text-[#5E6D61] hover:text-[#15803D] dark:hover:text-[#B8FF3B] transition-colors cursor-pointer"
                           >
-                            <Pencil className="w-4 h-4 stroke-[1.8]" />
+                            <Pencil className="w-3.5 h-3.5 stroke-[1.8]" />
                           </button>
                           <button
                             onClick={() => handleDelete(food)}
                             title={t('delete')}
-                            className="w-8 h-8 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center text-stone-400 hover:text-red-500 transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4 stroke-[1.8]" />
+                            <Trash2 className="w-3.5 h-3.5 stroke-[1.8]" />
                           </button>
                         </div>
                       </td>
@@ -489,49 +540,15 @@ export const Foods: React.FC = () => {
           </div>
         )}
 
-        {/* ── PAGINATION ────────────────────────────────────────────── */}
-        {totalPages > 1 && (
-          <div className="p-4 border-t border-[#F2F5F0] dark:border-[#202C22] flex items-center justify-between text-sm text-stone-600 dark:text-stone-400">
-            <span>
-              {t('showingText')} {Math.min(totalEntries, (validCurrentPage - 1) * pageSize + 1)} {t('toText')}{' '}
-              {Math.min(totalEntries, validCurrentPage * pageSize)} {t('ofText')} {totalEntries} {t('entriesText')}
-            </span>
-
-            <div className="flex items-center space-x-1">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={validCurrentPage === 1}
-                aria-label="Previous page"
-                className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-[#202820] transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 stroke-[2]" />
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => setCurrentPage(page)}
-                  className={`w-8.5 h-8.5 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-                    page === validCurrentPage
-                      ? 'bg-[#B8FF3B] text-[#0C2417] shadow-2xs font-bold'
-                      : 'hover:bg-gray-50 dark:hover:bg-[#202820] text-stone-600 dark:text-stone-400'
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={validCurrentPage === totalPages}
-                aria-label="Next page"
-                className="w-8.5 h-8.5 rounded-lg border border-gray-200 dark:border-[#2D382D] flex items-center justify-center disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-[#202820] transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4 stroke-[2]" />
-              </button>
-            </div>
-          </div>
-        )}
+        {/* ── UNIFIED PAGINATION BAR ──────────────────────────────── */}
+        <Pagination
+          currentPage={validCurrentPage}
+          totalPages={totalPages}
+          totalEntries={totalEntries}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel={t('entriesText')}
+        />
       </div>
 
       {/* Edit Food Modal */}

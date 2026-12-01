@@ -1,26 +1,26 @@
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
 
-import '../../core/services/profile_service.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_shadows.dart';
-import '../../core/theme/app_spacing.dart';
 import '../../core/utils/age_calculator.dart';
 import '../../core/utils/input_validators.dart';
 import '../../core/widgets/calora_avatar.dart';
+import '../../core/widgets/keyboard_inset_spacer.dart';
 import '../../models/user_profile.dart';
 import '../auth/providers/auth_provider.dart';
 import '../dashboard/providers/profile_provider.dart';
 import 'providers/weight_log_provider.dart';
+import 'widgets/profile_photo_sheet.dart';
 
 /// CALORA - PERSONAL INFORMATION SCREEN
 ///
-/// Clean overview of personal identity, biological demographics,
-/// physical biometrics, and activity level. Editing is done via a
-/// keyboard-safe modal bottom sheet triggered from an action card.
+/// Minimalist Apple-inspired overview and edit form matching NotificationsScreen:
+/// - Warm off-white / dark canvas, crisp typography, no shadows
+/// - Single unified inset cards with 0.5px hairline dividers
+/// - Direct inline editing for name, gender, birth date, body metrics, and activity
 class PersonalInformationScreen extends ConsumerStatefulWidget {
   const PersonalInformationScreen({super.key});
 
@@ -60,270 +60,46 @@ class _PersonalInformationScreenState
   }
 
   void _openEditSheet(BuildContext context, UserProfile profile) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _EditPersonalDetailsSheet(profile: profile),
-    );
+    HapticFeedback.selectionClick();
+    PersonalInformationScreen.openEditSheet(context, profile);
   }
 
-  // ── Photo Picker & Upload ─────────────────────────────────────
-
-  Future<void> _pickAndUploadImage(ImageSource source) async {
-    Navigator.of(context).pop();
+  void _openPhotoPicker() {
     if (_isUploadingPhoto) return;
-
-    try {
-      final picker = ImagePicker();
-      final XFile? picked = await picker.pickImage(
-        source: source,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 85,
-      );
-
-      if (picked == null) return;
-
-      final bytes = await picked.readAsBytes();
-      if (bytes.length > ProfileService.maxAvatarSizeBytes) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('profile.fileTooLarge'.tr()),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-        return;
-      }
-
-      final ext = picked.name.contains('.')
-          ? picked.name.split('.').last.toLowerCase()
-          : 'jpg';
-
-      if (!ProfileService.allowedAvatarExtensions.contains(ext)) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('profile.unsupportedFileType'.tr()),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-        return;
-      }
-
-      setState(() => _isUploadingPhoto = true);
-
-      final currentUser = ref.read(currentUserProvider);
-      if (currentUser == null) {
-        setState(() => _isUploadingPhoto = false);
-        return;
-      }
-
-      final profileService = ref.read(profileServiceProvider);
-
-      final newAvatarUrl = await profileService.uploadAvatar(
-        userId: currentUser.id,
-        bytes: bytes,
-        fileExtension: ext,
-      );
-
-      await profileService.updateAvatarUrl(
-        userId: currentUser.id,
-        avatarUrl: newAvatarUrl,
-      );
-
-      ref.read(userProfileProvider.notifier).state =
-          ref.read(userProfileProvider).copyWith(avatarUrl: newAvatarUrl);
-
-      if (mounted) {
-        setState(() => _isUploadingPhoto = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('profile.photoUpdated'.tr()),
-            backgroundColor: const Color(0xFF1B2A18),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isUploadingPhoto = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('profile.photoUploadFailed'.tr()),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _removePhoto() async {
-    Navigator.of(context).pop();
-    final profile = ref.read(userProfileProvider);
-    if (profile.avatarUrl == null) return;
-
-    final currentUser = ref.read(currentUserProvider);
-    if (currentUser != null) {
-      try {
-        await ref.read(profileServiceProvider).updateAvatarUrl(
-              userId: currentUser.id,
-              avatarUrl: null,
-            );
-      } catch (_) {}
-    }
-
-    ref.read(userProfileProvider.notifier).state =
-        profile.copyWith(clearAvatarUrl: true);
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('profile.photoRemoved'.tr()),
-        backgroundColor: const Color(0xFF1B2A18),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  void _showPhotoActionSheet(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final tp = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
-    final div = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final profile = ref.read(userProfileProvider);
-
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(top: BorderSide(color: div, width: 0.8)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: div,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'profile.changeProfilePhoto'.tr(),
-                style: GoogleFonts.inter(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                  color: tp,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.darkSurfaceAlt
-                        : AppColors.lightSurfaceAlt,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.photo_library_outlined,
-                      size: 20, color: tp),
-                ),
-                title: Text(
-                  'profile.chooseFromGallery'.tr(),
-                  style: GoogleFonts.inter(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: tp,
-                  ),
-                ),
-                onTap: () => _pickAndUploadImage(ImageSource.gallery),
-              ),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.darkSurfaceAlt
-                        : AppColors.lightSurfaceAlt,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.camera_alt_outlined,
-                      size: 20, color: tp),
-                ),
-                title: Text(
-                  'profile.takePhoto'.tr(),
-                  style: GoogleFonts.inter(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: tp,
-                  ),
-                ),
-                onTap: () => _pickAndUploadImage(ImageSource.camera),
-              ),
-              if (profile.avatarUrl != null)
-                ListTile(
-                  leading: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: AppColors.danger.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.delete_outline_rounded,
-                        size: 20, color: AppColors.danger),
-                  ),
-                  title: Text(
-                    'profile.removePhoto'.tr(),
-                    style: GoogleFonts.inter(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.danger,
-                    ),
-                  ),
-                  onTap: _removePhoto,
-                ),
-            ],
-          ),
-        );
+    ProfilePhotoSheet.show(
+      context,
+      ref,
+      onUploadingChanged: (loading) {
+        if (mounted) setState(() => _isUploadingPhoto = loading);
       },
     );
   }
-
-  // ── Build ─────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isId = context.locale.languageCode == 'id';
 
-    final bgColor = isDark ? AppColors.darkBg : AppColors.lightBg;
-    final surfaceColor =
-        isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final surfaceAlt =
-        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
-    final dividerColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final bgColor = isDark ? AppColors.darkBg : const Color(0xFFF9F9F8);
+    final cardColor = isDark ? AppColors.darkSurface : Colors.white;
+    final dividerColor =
+        isDark ? const Color(0xFF283028) : const Color(0xFFEFEFEF);
     final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+        isDark ? AppColors.darkTextPrimary : const Color(0xFF1A1A1A);
     final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-    final textTertiary =
-        isDark ? AppColors.darkTextTertiary : const Color(0xFF8C988F);
+        isDark ? AppColors.darkTextSecondary : const Color(0xFF8A8A8A);
+    final brandAccent = isDark ? AppColors.accent : const Color(0xFF2E6319);
 
     final derivedAge = calculateAge(profile.dateOfBirth);
+    final displayName = profile.name.isNotEmpty
+        ? profile.name
+        : 'onboarding.defaultUser'.tr();
+    final emailLabel =
+        currentUser?.email != null && currentUser!.email!.isNotEmpty
+            ? currentUser.email!
+            : 'profile.caloraMember'.tr();
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -331,60 +107,59 @@ class _PersonalInformationScreenState
         backgroundColor: bgColor,
         elevation: 0,
         scrolledUnderElevation: 0,
-        centerTitle: false,
+        centerTitle: true,
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
+          splashRadius: 20,
           icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            size: 18,
+            size: 16,
             color: textPrimary,
           ),
         ),
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'onboarding.personalInfoTitle'.tr(),
-            style: GoogleFonts.inter(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-              letterSpacing: -0.3,
-            ),
+        title: Text(
+          'onboarding.personalInfoTitle'.tr(),
+          style: GoogleFonts.inter(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: textPrimary,
+            letterSpacing: -0.3,
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => _openEditSheet(context, profile),
+            child: Text(
+              isId ? 'Ubah' : 'Edit',
+              style: GoogleFonts.inter(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: brandAccent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: ListView(
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 48),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
         children: [
-          // ── SECTION 1: PROFILE & IDENTITY HERO CARD ─────────────
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: dividerColor, width: 0.8),
-              boxShadow: AppShadows.card(isDark),
-            ),
+          // ── HEADER IDENTITY ──
+          Center(
             child: Column(
               children: [
-                // Avatar
                 Stack(
-                  alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
                     GestureDetector(
-                      onTap: _isUploadingPhoto
-                          ? null
-                          : () => _showPhotoActionSheet(context),
+                      onTap: _openPhotoPicker,
                       child: CaloraAvatar(
                         avatarUrl: profile.avatarUrl,
-                        displayName: profile.name.isNotEmpty
-                            ? profile.name
-                            : 'onboarding.defaultUser'.tr(),
-                        size: 84,
+                        displayName: displayName,
+                        size: 76,
                         isDark: isDark,
                         isUploading: _isUploadingPhoto,
                       ),
@@ -394,26 +169,25 @@ class _PersonalInformationScreenState
                         bottom: 0,
                         right: 0,
                         child: GestureDetector(
-                          onTap: () => _showPhotoActionSheet(context),
+                          onTap: _openPhotoPicker,
                           child: Container(
-                            width: 28,
-                            height: 28,
+                            width: 24,
+                            height: 24,
                             decoration: BoxDecoration(
                               color: isDark
                                   ? AppColors.darkSurfaceAlt
                                   : Colors.white,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                  color: dividerColor, width: 1.2),
-                              boxShadow: AppShadows.card(isDark),
+                                color: dividerColor,
+                                width: 1,
+                              ),
                             ),
                             alignment: Alignment.center,
                             child: Icon(
-                              Icons.camera_alt_outlined,
-                              size: 14,
-                              color: isDark
-                                  ? AppColors.accent
-                                  : const Color(0xFF2E6319),
+                              Icons.edit_rounded,
+                              size: 12,
+                              color: brandAccent,
                             ),
                           ),
                         ),
@@ -421,425 +195,116 @@ class _PersonalInformationScreenState
                   ],
                 ),
                 const SizedBox(height: 12),
-
-                // Name
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    profile.name.isNotEmpty
-                        ? profile.name
-                        : 'onboarding.defaultUser'.tr(),
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: textPrimary,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-
-                // Member/Email Pill
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: surfaceAlt,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: dividerColor, width: 0.8),
-                  ),
-                  child: Text(
-                    currentUser?.email != null &&
-                            currentUser!.email!.isNotEmpty
-                        ? currentUser.email!
-                        : 'profile.caloraMember'.tr(),
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: textSecondary,
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-                Divider(height: 1, thickness: 0.6, color: dividerColor),
-                const SizedBox(height: 18),
-
-                // 4-Point Quick Stats Row
-                Row(
-                  children: [
-                    _QuickStat(
-                      label: 'profile.gender'.tr(),
-                      value: profile.gender == Gender.male
-                          ? 'profile.genderMale'.tr()
-                          : 'profile.genderFemale'.tr(),
-                      textPrimary: textPrimary,
-                      textTertiary: textTertiary,
-                    ),
-                    _StatSeparator(color: textTertiary),
-                    _QuickStat(
-                      label: 'profile.age'.tr(),
-                      value: 'profile.yearsOld'
-                          .tr(args: [derivedAge.toString()]),
-                      textPrimary: textPrimary,
-                      textTertiary: textTertiary,
-                    ),
-                    _StatSeparator(color: textTertiary),
-                    _QuickStat(
-                      label: 'profile.height'.tr(),
-                      value: '${profile.heightCm.round()} cm',
-                      textPrimary: textPrimary,
-                      textTertiary: textTertiary,
-                    ),
-                    _StatSeparator(color: textTertiary),
-                    _QuickStat(
-                      label: 'profile.weight'.tr(),
-                      value:
-                          '${profile.weightKg.toStringAsFixed(1)} kg',
-                      textPrimary: textPrimary,
-                      textTertiary: textTertiary,
-                      valueColor: isDark
-                          ? AppColors.accent
-                          : const Color(0xFF2E6319),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 28),
-
-          // ── SECTION 2: PERSONAL DETAILS ──────────────────────────
-          Text(
-            'profile.personalDetails'.tr(),
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'profile.personalDetailsSubtitle'.tr(),
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          Container(
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: dividerColor, width: 0.8),
-              boxShadow: AppShadows.card(isDark),
-            ),
-            child: Column(
-              children: [
-                _DetailRow(
-                  icon: Icons.person_outline_rounded,
-                  label: 'profile.gender'.tr(),
-                  value: profile.gender == Gender.male
-                      ? 'profile.genderMale'.tr()
-                      : 'profile.genderFemale'.tr(),
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                Divider(
-                    height: 1, thickness: 0.6, color: dividerColor),
-                _DetailRow(
-                  icon: Icons.cake_outlined,
-                  label: 'onboarding.dobTitle'.tr(),
-                  value:
-                      '${DateFormat('d MMMM yyyy').format(profile.dateOfBirth)} (${'profile.yearsOld'.tr(args: [derivedAge.toString()])})',
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                Divider(
-                    height: 1, thickness: 0.6, color: dividerColor),
-                _DetailRow(
-                  icon: Icons.straighten_rounded,
-                  label: 'profile.height'.tr(),
-                  value: '${profile.heightCm.round()} cm',
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                Divider(
-                    height: 1, thickness: 0.6, color: dividerColor),
-                _DetailRow(
-                  icon: Icons.monitor_weight_outlined,
-                  label: 'profile.weight'.tr(),
-                  value:
-                      '${profile.weightKg.toStringAsFixed(1)} kg',
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                Divider(
-                    height: 1, thickness: 0.6, color: dividerColor),
-                _DetailRow(
-                  icon: Icons.directions_run_rounded,
-                  label: 'profile.activityLevelTitle'.tr(),
-                  value:
-                      _activityLevelLabel(profile.activityLevel),
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 28),
-
-          // ── SECTION 3: EDIT ACTION CARD ──────────────────────────
-          Container(
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: dividerColor, width: 0.8),
-              boxShadow: AppShadows.card(isDark),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => _openEditSheet(context, profile),
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 18, vertical: 16),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppColors.accent
-                                  .withValues(alpha: 0.15)
-                              : const Color(0xFFE8F8D0),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.edit_note_rounded,
-                          size: 22,
-                          color: isDark
-                              ? AppColors.accent
-                              : const Color(0xFF2E6319),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'profile.editPersonalInfo'.tr(),
-                              style: GoogleFonts.inter(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'profile.editPersonalInfoSubtitle'
-                                  .tr(),
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
-                        color: textTertiary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ── RECALIBRATION NOTICE ─────────────────────────────────
-          Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: surfaceAlt,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: dividerColor, width: 0.8),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.sync_rounded,
-                    size: 16, color: textSecondary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'profile.metabolicRecalibrationNote'.tr(),
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
-                      color: textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── QUICK STAT IN HERO CARD ─────────────────────────────────────
-
-class _QuickStat extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color textPrimary;
-  final Color textTertiary;
-  final Color? valueColor;
-
-  const _QuickStat({
-    required this.label,
-    required this.value,
-    required this.textPrimary,
-    required this.textTertiary,
-    this.valueColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: textTertiary,
-            ),
-          ),
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: GoogleFonts.inter(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w800,
-                color: valueColor ?? textPrimary,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatSeparator extends StatelessWidget {
-  final Color color;
-
-  const _StatSeparator({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Icon(
-        Icons.circle,
-        size: 3,
-        color: color.withValues(alpha: 0.3),
-      ),
-    );
-  }
-}
-
-// ── DETAIL ROW ──────────────────────────────────────────────────
-
-class _DetailRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool isDark;
-  final Color textPrimary;
-  final Color textSecondary;
-
-  const _DetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.isDark,
-    required this.textPrimary,
-    required this.textSecondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.darkSurfaceAlt
-                  : AppColors.lightSurfaceAlt,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 18, color: textSecondary),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
                 Text(
-                  label,
+                  displayName,
+                  textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: textSecondary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                    letterSpacing: -0.3,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  value,
+                  emailLabel,
                   style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w400,
+                    color: textSecondary,
                   ),
                 ),
               ],
+            ),
+          ),
+
+          const SizedBox(height: 26),
+
+          // ── SECTION 1: IDENTITAS ──
+          _InsetSectionLabel(
+            text: 'profile.editGroupIdentity'.tr().toUpperCase(),
+            textSecondary: textSecondary,
+          ),
+          _InsetCard(
+            cardColor: cardColor,
+            dividerColor: dividerColor,
+            children: [
+              _MinimalInfoRow(
+                label: isId ? 'Nama' : 'Name',
+                value: displayName,
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+              _HairlineDivider(dividerColor: dividerColor),
+              _MinimalInfoRow(
+                label: 'profile.gender'.tr(),
+                value: profile.gender == Gender.male
+                    ? 'profile.genderMale'.tr()
+                    : 'profile.genderFemale'.tr(),
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+              _HairlineDivider(dividerColor: dividerColor),
+              _MinimalInfoRow(
+                label: 'onboarding.dobTitle'.tr(),
+                value:
+                    '${DateFormat('d MMM yyyy').format(profile.dateOfBirth)} · ${'profile.yearsOld'.tr(args: [derivedAge.toString()])}',
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+
+          // ── SECTION 2: METRIK & AKTIVITAS ──
+          _InsetSectionLabel(
+            text: 'profile.editGroupBody'.tr().toUpperCase(),
+            textSecondary: textSecondary,
+          ),
+          _InsetCard(
+            cardColor: cardColor,
+            dividerColor: dividerColor,
+            children: [
+              _MinimalInfoRow(
+                label: 'profile.height'.tr(),
+                value: '${profile.heightCm.round()} cm',
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+              _HairlineDivider(dividerColor: dividerColor),
+              _MinimalInfoRow(
+                label: 'profile.weight'.tr(),
+                value: '${profile.weightKg.toStringAsFixed(1)} kg',
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+              _HairlineDivider(dividerColor: dividerColor),
+              _MinimalInfoRow(
+                label: 'profile.activityLevelTitle'.tr(),
+                value: _activityLevelLabel(profile.activityLevel),
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onTap: () => _openEditSheet(context, profile),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              'profile.metabolicRecalibrationNote'.tr(),
+              style: GoogleFonts.inter(
+                fontSize: 11.5,
+                height: 1.4,
+                color: textSecondary,
+              ),
             ),
           ),
         ],
@@ -848,7 +313,7 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
-// ── EDIT PERSONAL DETAILS BOTTOM SHEET ──────────────────────────
+// ── EDIT PERSONAL DETAILS BOTTOM SHEET ──────────────────────────────────────
 
 class _EditPersonalDetailsSheet extends ConsumerStatefulWidget {
   final UserProfile profile;
@@ -862,13 +327,13 @@ class _EditPersonalDetailsSheet extends ConsumerStatefulWidget {
 
 class _EditPersonalDetailsSheetState
     extends ConsumerState<_EditPersonalDetailsSheet> {
-  late TextEditingController _nameCtrl;
-  late TextEditingController _heightCtrl;
-  late TextEditingController _weightCtrl;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _heightCtrl;
+  late final TextEditingController _weightCtrl;
 
-  late FocusNode _nameFocus;
-  late FocusNode _heightFocus;
-  late FocusNode _weightFocus;
+  late final FocusNode _nameFocus;
+  late final FocusNode _heightFocus;
+  late final FocusNode _weightFocus;
 
   late Gender _selectedGender;
   late DateTime _selectedDob;
@@ -902,14 +367,29 @@ class _EditPersonalDetailsSheetState
     _selectedDob = widget.profile.dateOfBirth;
     _selectedActivityLevel = widget.profile.activityLevel;
 
-    _nameCtrl.addListener(() => setState(() {}));
-    _heightCtrl.addListener(() => setState(() {}));
-    _weightCtrl.addListener(() => setState(() {}));
-
-    // Rebuild on focus change so fields can show an accent-colored border.
     _nameFocus.addListener(() => setState(() {}));
     _heightFocus.addListener(() => setState(() {}));
     _weightFocus.addListener(() => setState(() {}));
+
+    _nameCtrl.addListener(() {
+      if (_nameError != null && _nameCtrl.text.trim().isNotEmpty) {
+        setState(() => _nameError = null);
+      }
+    });
+    _heightCtrl.addListener(() {
+      if (_heightError != null) {
+        setState(
+          () => _heightError = InputValidators.validateHeight(_heightCtrl.text),
+        );
+      }
+    });
+    _weightCtrl.addListener(() {
+      if (_weightError != null) {
+        setState(
+          () => _weightError = InputValidators.validateWeight(_weightCtrl.text),
+        );
+      }
+    });
   }
 
   @override
@@ -937,11 +417,9 @@ class _EditPersonalDetailsSheetState
 
   void _validateAll() {
     setState(() {
-      if (_nameCtrl.text.trim().isEmpty) {
-        _nameError = 'profile.nameRequired'.tr();
-      } else {
-        _nameError = null;
-      }
+      _nameError = _nameCtrl.text.trim().isEmpty
+          ? 'profile.nameRequired'.tr()
+          : null;
       _heightError = InputValidators.validateHeight(_heightCtrl.text);
       _weightError = InputValidators.validateWeight(_weightCtrl.text);
     });
@@ -957,14 +435,14 @@ class _EditPersonalDetailsSheetState
   }
 
   Future<void> _pickDateOfBirth() async {
+    HapticFeedback.selectionClick();
     final now = DateTime.now();
     final firstDate = DateTime(now.year - 100, 1, 1);
     final lastDate = DateTime(now.year - 10, now.month, now.day);
 
     final picked = await showDatePicker(
       context: context,
-      initialDate:
-          _selectedDob.isBefore(lastDate) ? _selectedDob : lastDate,
+      initialDate: _selectedDob.isBefore(lastDate) ? _selectedDob : lastDate,
       firstDate: firstDate,
       lastDate: lastDate,
       builder: (context, child) {
@@ -979,10 +457,10 @@ class _EditPersonalDetailsSheetState
                     onSurface: AppColors.darkTextPrimary,
                   )
                 : const ColorScheme.light(
-                    primary: Color(0xFF1B3D22),
+                    primary: Color(0xFF2E6319),
                     onPrimary: Colors.white,
-                    surface: AppColors.lightSurface,
-                    onSurface: AppColors.lightTextPrimary,
+                    surface: Colors.white,
+                    onSurface: Color(0xFF1A1A1A),
                   ),
           ),
           child: child!,
@@ -990,7 +468,7 @@ class _EditPersonalDetailsSheetState
       },
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _selectedDob = picked);
     }
   }
@@ -1010,9 +488,28 @@ class _EditPersonalDetailsSheetState
     }
   }
 
-  Future<void> _save() async {
-    if (!_isValid) return;
+  String _activityMultiplier(ActivityLevel level) {
+    switch (level) {
+      case ActivityLevel.sedentary:
+        return '1.2×';
+      case ActivityLevel.light:
+        return '1.375×';
+      case ActivityLevel.moderate:
+        return '1.55×';
+      case ActivityLevel.active:
+        return '1.725×';
+      case ActivityLevel.veryActive:
+        return '1.9×';
+    }
+  }
 
+  Future<void> _save() async {
+    if (!_isValid) {
+      HapticFeedback.vibrate();
+      return;
+    }
+
+    HapticFeedback.mediumImpact();
     setState(() => _isSaving = true);
     final initialProfile = widget.profile;
 
@@ -1050,8 +547,14 @@ class _EditPersonalDetailsSheetState
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('profile.changesSaved'.tr()),
-        backgroundColor: const Color(0xFF1B2A18),
+        content: Text(
+          'profile.changesSaved'.tr(),
+          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
+        ),
+        backgroundColor: const Color(0xFF1E241E),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -1062,290 +565,224 @@ class _EditPersonalDetailsSheetState
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final surfaceAlt =
-        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
+    final isId = context.locale.languageCode == 'id';
+
+    final bgColor = isDark ? AppColors.darkBg : const Color(0xFFF9F9F8);
+    final cardColor = isDark ? AppColors.darkSurface : Colors.white;
     final dividerColor =
-        isDark ? AppColors.darkBorder : AppColors.lightBorder;
+        isDark ? const Color(0xFF283028) : const Color(0xFFEFEFEF);
+    final pillTrackColor =
+        isDark ? AppColors.darkSurfaceAlt : const Color(0xFFF3F3F2);
     final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+        isDark ? AppColors.darkTextPrimary : const Color(0xFF1A1A1A);
     final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-    // Dark-green on light keeps contrast against the bright lime, which is
-    // too light to sit under text or as a hairline on white (AGENTS.md).
-    final accentColor = isDark ? AppColors.accent : const Color(0xFF2E6319);
+        isDark ? AppColors.darkTextSecondary : const Color(0xFF8A8A8A);
+    final brandAccent = isDark ? AppColors.accent : const Color(0xFF2E6319);
 
     return Container(
-      height: MediaQuery.sizeOf(context).height * 0.85,
+      height: MediaQuery.sizeOf(context).height * 0.88,
       decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius:
-            const BorderRadius.vertical(top: Radius.circular(28)),
-        border:
-            Border(top: BorderSide(color: dividerColor, width: 0.8)),
-        boxShadow: AppShadows.card(isDark),
+        color: bgColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
       ),
       child: Column(
         children: [
           // Drag handle
           Container(
-            margin: const EdgeInsets.only(top: 12, bottom: 6),
+            margin: const EdgeInsets.only(top: 10, bottom: 4),
             width: 36,
             height: 4,
             decoration: BoxDecoration(
-              color: dividerColor,
+              color: isDark
+                  ? const Color(0xFF2D352D)
+                  : const Color(0xFFD6D6D4),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
 
-          // Header
+          // Apple-style Header (Cancel · Title · Save)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 12, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'profile.editPersonalInfo'.tr(),
-                      style: GoogleFonts.inter(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: textPrimary,
-                        letterSpacing: -0.3,
-                      ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(
+                    'profile.cancel'.tr(),
+                    style: GoogleFonts.inter(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w400,
+                      color: textSecondary,
                     ),
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(Icons.close_rounded,
-                      size: 20, color: textSecondary),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                Flexible(
+                  child: Text(
+                    'profile.editPersonalInfo'.tr(),
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                      color: textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isSaving ? null : _save,
+                  child: _isSaving
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: brandAccent,
+                          ),
+                        )
+                      : Text(
+                          isId ? 'Simpan' : 'Save',
+                          style: GoogleFonts.inter(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: brandAccent,
+                          ),
+                        ),
                 ),
               ],
             ),
           ),
+          Divider(height: 1, thickness: 0.5, color: dividerColor),
 
-          Divider(height: 1, thickness: 0.6, color: dividerColor),
-
-          // Form
+          // Scrollable Form
           Expanded(
             child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                24 + MediaQuery.viewInsetsOf(context).bottom,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
               ),
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── GROUP 1: IDENTITY ──────────────────────────
-                  _SectionLabel(
-                    text: 'profile.editGroupIdentity'.tr(),
-                    accentColor: accentColor,
+                  // ── SECTION 1: IDENTITAS ──
+                  _InsetSectionLabel(
+                    text: 'profile.editGroupIdentity'.tr().toUpperCase(),
                     textSecondary: textSecondary,
                   ),
-                  const SizedBox(height: 12),
-
-                  // Name
-                  Text(
-                    'onboarding.fullNameHint'.tr(),
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: textSecondary,
-                    ),
+                  _StackedInputField(
+                    label: isId ? 'Nama Lengkap' : 'Full Name',
+                    controller: _nameCtrl,
+                    focusNode: _nameFocus,
+                    hintText: isId
+                        ? 'Masukkan nama lengkap'
+                        : 'Enter your full name',
+                    errorText: _nameError,
+                    fieldBg: cardColor,
+                    borderColor: dividerColor,
+                    focusColor: brandAccent,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: surfaceAlt,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: _nameError != null
-                            ? AppColors.danger
-                            : _nameFocus.hasFocus
-                                ? accentColor
-                                : dividerColor,
-                        width: (_nameFocus.hasFocus && _nameError == null)
-                            ? 1.5
-                            : 0.8,
-                      ),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 2),
-                    child: TextField(
-                      controller: _nameCtrl,
-                      focusNode: _nameFocus,
-                      scrollPadding: const EdgeInsets.only(
-                          bottom: 80.0, top: 20.0),
-                      style: GoogleFonts.inter(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'onboarding.fullNameHint'.tr(),
-                        hintStyle: GoogleFonts.inter(
-                          fontSize: 14,
-                          color:
-                              textSecondary.withValues(alpha: 0.6),
-                        ),
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                  if (_nameError != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _nameError!,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: AppColors.danger,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 20),
-
-                  // 2. Gender
                   Text(
                     'profile.gender'.tr(),
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _GenderChoiceCard(
-                          label: 'profile.genderMale'.tr(),
-                          icon: Icons.male_rounded,
-                          isSelected:
-                              _selectedGender == Gender.male,
-                          isDark: isDark,
-                          surfaceAlt: surfaceAlt,
-                          dividerColor: dividerColor,
-                          textPrimary: textPrimary,
-                          onTap: () => setState(
-                              () => _selectedGender = Gender.male),
-                        ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: pillTrackColor,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: dividerColor,
+                        width: 0.9,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _GenderChoiceCard(
-                          label: 'profile.genderFemale'.tr(),
-                          icon: Icons.female_rounded,
-                          isSelected:
-                              _selectedGender == Gender.female,
-                          isDark: isDark,
-                          surfaceAlt: surfaceAlt,
-                          dividerColor: dividerColor,
-                          textPrimary: textPrimary,
-                          onTap: () => setState(() =>
-                              _selectedGender = Gender.female),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _GenderSegmentOption(
+                            label: 'profile.genderMale'.tr(),
+                            isSelected: _selectedGender == Gender.male,
+                            isDark: isDark,
+                            cardColor: cardColor,
+                            textPrimary: textPrimary,
+                            textSecondary: textSecondary,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(
+                                () => _selectedGender = Gender.male,
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: _GenderSegmentOption(
+                            label: 'profile.genderFemale'.tr(),
+                            isSelected: _selectedGender == Gender.female,
+                            isDark: isDark,
+                            cardColor: cardColor,
+                            textPrimary: textPrimary,
+                            textSecondary: textSecondary,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(
+                                () => _selectedGender = Gender.female,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 20),
-
-                  // 3. Date of Birth + Derived Age
-                  Row(
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'onboarding.dobTitle'.tr(),
-                          style: GoogleFonts.inter(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: textSecondary,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppColors.accent
-                                  .withValues(alpha: 0.15)
-                              : const Color(0xFFE8F8D0),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'profile.derivedAgeLabel'
-                              .tr(args: [_derivedAge.toString()]),
-                          style: GoogleFonts.inter(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: isDark
-                                ? AppColors.accent
-                                : const Color(0xFF2E6319),
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    'onboarding.dobTitle'.tr(),
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 6),
-                  GestureDetector(
+                  InkWell(
                     onTap: _pickDateOfBirth,
-                    behavior: HitTestBehavior.opaque,
+                    borderRadius: BorderRadius.circular(6),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
                       decoration: BoxDecoration(
-                        color: surfaceAlt,
-                        borderRadius: BorderRadius.circular(14),
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                            color: dividerColor, width: 0.8),
+                          color: dividerColor,
+                          width: 0.9,
+                        ),
                       ),
                       child: Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
                         children: [
-                          Flexible(
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.calendar_today_rounded,
-                                  size: 16,
-                                  color: textSecondary,
-                                ),
-                                const SizedBox(width: 10),
-                                Flexible(
-                                  child: Text(
-                                    DateFormat('d MMMM yyyy')
-                                        .format(_selectedDob),
-                                    style: GoogleFonts.inter(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: textPrimary,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
+                          Expanded(
+                            child: Text(
+                              '${DateFormat('d MMMM yyyy').format(_selectedDob)} · ${_derivedAge}th',
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: textPrimary,
+                              ),
                             ),
                           ),
                           Icon(
-                            Icons.arrow_drop_down_rounded,
-                            size: 22,
+                            Icons.calendar_today_outlined,
+                            size: 15,
                             color: textSecondary,
                           ),
                         ],
@@ -1353,229 +790,142 @@ class _EditPersonalDetailsSheetState
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
 
-                  // ── GROUP 2: BODY METRICS ──────────────────────
-                  _SectionLabel(
-                    text: 'profile.editGroupBody'.tr(),
-                    accentColor: accentColor,
+                  // ── SECTION 2: METRIK TUBUH ──
+                  _InsetSectionLabel(
+                    text: 'profile.editGroupBody'.tr().toUpperCase(),
                     textSecondary: textSecondary,
                   ),
-                  const SizedBox(height: 12),
-
-                  // Height & Weight
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'profile.heightCmLabel'.tr(),
-                              style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: surfaceAlt,
-                                borderRadius:
-                                    BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: _heightError != null
-                                      ? AppColors.danger
-                                      : _heightFocus.hasFocus
-                                          ? accentColor
-                                          : dividerColor,
-                                  width: (_heightFocus.hasFocus &&
-                                          _heightError == null)
-                                      ? 1.5
-                                      : 0.8,
-                                ),
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 2),
-                              child: TextField(
-                                controller: _heightCtrl,
-                                focusNode: _heightFocus,
-                                keyboardType: const TextInputType
-                                    .numberWithOptions(
-                                    decimal: true),
-                                scrollPadding:
-                                    const EdgeInsets.only(
-                                        bottom: 80.0,
-                                        top: 20.0),
-                                style: GoogleFonts.inter(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: textPrimary,
-                                ),
-                                decoration:
-                                    const InputDecoration(
-                                  hintText: '175',
-                                  border: InputBorder.none,
-                                ),
-                              ),
-                            ),
-                            if (_heightError != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                _heightError!,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: AppColors.danger,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ],
+                        child: _StackedInputField(
+                          label: 'profile.height'.tr(),
+                          controller: _heightCtrl,
+                          focusNode: _heightFocus,
+                          hintText: '175',
+                          suffixText: 'cm',
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          errorText: _heightError,
+                          fieldBg: cardColor,
+                          borderColor: dividerColor,
+                          focusColor: brandAccent,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'profile.weightKgLabel'.tr(),
-                              style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: surfaceAlt,
-                                borderRadius:
-                                    BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: _weightError != null
-                                      ? AppColors.danger
-                                      : _weightFocus.hasFocus
-                                          ? accentColor
-                                          : dividerColor,
-                                  width: (_weightFocus.hasFocus &&
-                                          _weightError == null)
-                                      ? 1.5
-                                      : 0.8,
-                                ),
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 2),
-                              child: TextField(
-                                controller: _weightCtrl,
-                                focusNode: _weightFocus,
-                                keyboardType: const TextInputType
-                                    .numberWithOptions(
-                                    decimal: true),
-                                scrollPadding:
-                                    const EdgeInsets.only(
-                                        bottom: 80.0,
-                                        top: 20.0),
-                                style: GoogleFonts.inter(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: textPrimary,
-                                ),
-                                decoration:
-                                    const InputDecoration(
-                                  hintText: '70.0',
-                                  border: InputBorder.none,
-                                ),
-                              ),
-                            ),
-                            if (_weightError != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                _weightError!,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: AppColors.danger,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ],
+                        child: _StackedInputField(
+                          label: 'profile.weight'.tr(),
+                          controller: _weightCtrl,
+                          focusNode: _weightFocus,
+                          hintText: '70.0',
+                          suffixText: 'kg',
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          errorText: _weightError,
+                          fieldBg: cardColor,
+                          borderColor: dividerColor,
+                          focusColor: brandAccent,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
                         ),
                       ),
                     ],
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
 
-                  // ── GROUP 3: ACTIVITY ──────────────────────────
-                  _SectionLabel(
-                    text: 'profile.editGroupActivity'.tr(),
-                    accentColor: accentColor,
+                  // ── SECTION 3: AKTIVITAS ──
+                  _InsetSectionLabel(
+                    text: 'profile.editGroupActivity'.tr().toUpperCase(),
                     textSecondary: textSecondary,
                   ),
-                  const SizedBox(height: 12),
-
-                  // Activity Level
-                  Text(
-                    'profile.activityLevelTitle'.tr(),
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: surfaceAlt,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: dividerColor, width: 0.8),
-                    ),
-                    child: Column(
-                      children: [
-                        for (int i = 0;
-                            i < ActivityLevel.values.length;
-                            i++) ...[
-                          _ActivityLevelTile(
-                            level: ActivityLevel.values[i],
-                            label: _activityLevelLabel(
-                                ActivityLevel.values[i]),
-                            isSelected:
-                                _selectedActivityLevel ==
-                                    ActivityLevel.values[i],
-                            isDark: isDark,
-                            textPrimary: textPrimary,
-                            textSecondary: textSecondary,
-                            onTap: () => setState(() =>
-                                _selectedActivityLevel =
-                                    ActivityLevel.values[i]),
+                  _InsetCard(
+                    cardColor: cardColor,
+                    dividerColor: dividerColor,
+                    children: [
+                      for (int i = 0; i < ActivityLevel.values.length; i++) ...[
+                        InkWell(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(
+                              () => _selectedActivityLevel =
+                                  ActivityLevel.values[i],
+                            );
+                          },
+                          borderRadius: BorderRadius.vertical(
+                            top: i == 0
+                                ? const Radius.circular(10)
+                                : Radius.zero,
+                            bottom: i == ActivityLevel.values.length - 1
+                                ? const Radius.circular(10)
+                                : Radius.zero,
                           ),
-                          if (i <
-                              ActivityLevel.values.length - 1)
-                            Divider(
-                                height: 1,
-                                thickness: 0.6,
-                                color: dividerColor),
-                        ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _activityLevelLabel(
+                                      ActivityLevel.values[i],
+                                    ),
+                                    style: GoogleFonts.inter(
+                                      fontSize: 14,
+                                      fontWeight: _selectedActivityLevel ==
+                                              ActivityLevel.values[i]
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  _activityMultiplier(ActivityLevel.values[i]),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  width: 18,
+                                  child: _selectedActivityLevel ==
+                                          ActivityLevel.values[i]
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                          color: brandAccent,
+                                        )
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (i < ActivityLevel.values.length - 1)
+                          _HairlineDivider(dividerColor: dividerColor),
                       ],
-                    ),
+                    ],
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
 
-                  // Save Button
+                  // Bottom Save Button (clean crisp corners)
                   SizedBox(
                     width: double.infinity,
-                    height: 50,
+                    height: 48,
                     child: ElevatedButton(
                       onPressed: _isSaving ? null : _save,
                       style: ElevatedButton.styleFrom(
@@ -1587,21 +937,18 @@ class _EditPersonalDetailsSheetState
                             : Colors.white,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       child: _isSaving
                           ? SizedBox(
-                              width: 20,
-                              height: 20,
+                              width: 18,
+                              height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(
-                                  isDark
-                                      ? const Color(0xFF0F1410)
-                                      : Colors.white,
-                                ),
+                                color: isDark
+                                    ? const Color(0xFF0F1410)
+                                    : Colors.white,
                               ),
                             )
                           : Text(
@@ -1613,6 +960,7 @@ class _EditPersonalDetailsSheetState
                             ),
                     ),
                   ),
+                  const KeyboardInsetSpacer(),
                 ],
               ),
             ),
@@ -1623,113 +971,126 @@ class _EditPersonalDetailsSheetState
   }
 }
 
-// ── SECTION LABEL ───────────────────────────────────────────────
+// ── MINIMALIST SHARED INSET COMPONENTS ──────────────────────────────────────
 
-/// Groups the edit form into Identity / Body / Activity. The short accent
-/// bar is the repeated motif that marks each group boundary (it carries
-/// grouping meaning, so it is a signal, not decoration).
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  final Color accentColor;
-  final Color textSecondary;
-
-  const _SectionLabel({
+class _InsetSectionLabel extends StatelessWidget {
+  const _InsetSectionLabel({
     required this.text,
-    required this.accentColor,
     required this.textSecondary,
   });
 
+  final String text;
+  final Color textSecondary;
+
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 3,
-          height: 14,
-          decoration: BoxDecoration(
-            color: accentColor,
-            borderRadius: BorderRadius.circular(2),
-          ),
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        text,
+        style: GoogleFonts.inter(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: textSecondary,
+          letterSpacing: 0.4,
         ),
-        const SizedBox(width: 8),
-        Text(
-          text,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: textSecondary,
-            letterSpacing: 0.1,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-// ── GENDER CHOICE CARD ──────────────────────────────────────────
-
-class _GenderChoiceCard extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool isSelected;
-  final bool isDark;
-  final Color surfaceAlt;
-  final Color dividerColor;
-  final Color textPrimary;
-  final VoidCallback onTap;
-
-  const _GenderChoiceCard({
-    required this.label,
-    required this.icon,
-    required this.isSelected,
-    required this.isDark,
-    required this.surfaceAlt,
+class _InsetCard extends StatelessWidget {
+  const _InsetCard({
+    required this.cardColor,
     required this.dividerColor,
-    required this.textPrimary,
-    required this.onTap,
+    required this.children,
   });
+
+  final Color cardColor;
+  final Color dividerColor;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final activeColor =
-        isDark ? AppColors.accent : const Color(0xFF2E6319);
-    final activeBg = isDark
-        ? AppColors.accent.withValues(alpha: 0.12)
-        : const Color(0xFFE8F8D0);
+    return Container(
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: dividerColor, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
 
-    return GestureDetector(
+class _HairlineDivider extends StatelessWidget {
+  const _HairlineDivider({required this.dividerColor});
+
+  final Color dividerColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 14),
+      child: Divider(height: 1, thickness: 0.5, color: dividerColor),
+    );
+  }
+}
+
+class _MinimalInfoRow extends StatelessWidget {
+  const _MinimalInfoRow({
+    required this.label,
+    required this.value,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final Color textPrimary;
+  final Color textSecondary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? activeBg : surfaceAlt,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? activeColor : dividerColor,
-            width: isSelected ? 1.5 : 0.8,
-          ),
-        ),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13.5),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon,
-                size: 18,
-                color: isSelected ? activeColor : textPrimary),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight:
-                      isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: isSelected ? activeColor : textPrimary,
-                ),
-                overflow: TextOverflow.ellipsis,
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w500,
+                color: textPrimary,
               ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: textSecondary.withValues(alpha: 0.5),
             ),
           ],
         ),
@@ -1738,89 +1099,182 @@ class _GenderChoiceCard extends StatelessWidget {
   }
 }
 
-// ── ACTIVITY LEVEL TILE ─────────────────────────────────────────
+class _StackedInputField extends StatelessWidget {
+  const _StackedInputField({
+    required this.label,
+    required this.controller,
+    required this.focusNode,
+    required this.hintText,
+    required this.fieldBg,
+    required this.borderColor,
+    required this.focusColor,
+    required this.textPrimary,
+    required this.textSecondary,
+    this.suffixText,
+    this.keyboardType,
+    this.errorText,
+  });
 
-class _ActivityLevelTile extends StatelessWidget {
-  final ActivityLevel level;
   final String label;
-  final bool isSelected;
-  final bool isDark;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hintText;
+  final Color fieldBg;
+  final Color borderColor;
+  final Color focusColor;
   final Color textPrimary;
   final Color textSecondary;
-  final VoidCallback onTap;
+  final String? suffixText;
+  final TextInputType? keyboardType;
+  final String? errorText;
 
-  const _ActivityLevelTile({
-    required this.level,
+  @override
+  Widget build(BuildContext context) {
+    final activeBorderColor = errorText != null
+        ? AppColors.danger
+        : (focusNode.hasFocus ? focusColor : borderColor);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: textSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => focusNode.requestFocus(),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: fieldBg,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: activeBorderColor,
+                width: (focusNode.hasFocus || errorText != null) ? 1.2 : 0.9,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    keyboardType: keyboardType,
+                    scrollPadding: const EdgeInsets.only(
+                      bottom: 80.0,
+                      top: 20.0,
+                    ),
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      filled: false,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      hintText: hintText,
+                      hintStyle: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: textSecondary.withValues(alpha: 0.6),
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+                if (suffixText != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    suffixText!,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (errorText != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            errorText!,
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.danger,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GenderSegmentOption extends StatelessWidget {
+  const _GenderSegmentOption({
     required this.label,
     required this.isSelected,
     required this.isDark,
+    required this.cardColor,
     required this.textPrimary,
     required this.textSecondary,
     required this.onTap,
   });
 
-  String _multiplier(ActivityLevel lvl) {
-    switch (lvl) {
-      case ActivityLevel.sedentary:
-        return '1.2x';
-      case ActivityLevel.light:
-        return '1.375x';
-      case ActivityLevel.moderate:
-        return '1.55x';
-      case ActivityLevel.active:
-        return '1.725x';
-      case ActivityLevel.veryActive:
-        return '1.9x';
-    }
-  }
+  final String label;
+  final bool isSelected;
+  final bool isDark;
+  final Color cardColor;
+  final Color textPrimary;
+  final Color textSecondary;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final activeColor =
-        isDark ? AppColors.accent : const Color(0xFF2E6319);
-
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected
-                      ? activeColor
-                      : textSecondary.withValues(alpha: 0.5),
-                  width: isSelected ? 5.5 : 1.5,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight:
-                      isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: textPrimary,
-                ),
-              ),
-            ),
-            Text(
-              _multiplier(level),
-              style: GoogleFonts.inter(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: isSelected ? activeColor : textSecondary,
-              ),
-            ),
-          ],
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? (isDark ? AppColors.darkSurface : cardColor)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(4),
+          boxShadow: isSelected && !isDark
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? textPrimary : textSecondary,
+          ),
         ),
       ),
     );

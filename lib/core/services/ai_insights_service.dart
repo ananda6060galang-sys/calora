@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -5,8 +6,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/ai_insight_report.dart';
+import '../../models/ai_quota.dart';
 import '../../models/user_profile.dart';
 import '../config/supabase_config.dart';
+
+/// Distinguishes quota exhaustion from network/auth/server issues.
+enum AiInsightErrorType {
+  none,
+  quotaExceeded,
+  authExpired,
+  network,
+  server,
+}
+
+/// Detailed response envelope for AI Nutrition Coach report retrieval.
+class AiInsightFetchResult {
+  const AiInsightFetchResult({
+    this.report,
+    this.quota,
+    this.errorType = AiInsightErrorType.none,
+    this.errorMessage,
+    this.isFromCache = false,
+  });
+
+  final AiInsightReport? report;
+  final FeatureQuota? quota;
+  final AiInsightErrorType errorType;
+  final String? errorMessage;
+  final bool isFromCache;
+
+  bool get isQuotaExceeded => errorType == AiInsightErrorType.quotaExceeded;
+}
 
 /// Service orchestrating AI Nutrition Insights with Gemini Edge Function
 /// and persistent local caching.
@@ -14,11 +44,20 @@ class AiInsightsService {
   AiInsightsService({
     SupabaseClient? supabaseClient,
     http.Client? httpClient,
-  })  : _supabase = supabaseClient ?? Supabase.instance.client,
+  })  : _explicitSupabase = supabaseClient,
         _http = httpClient ?? http.Client();
 
-  final SupabaseClient _supabase;
+  final SupabaseClient? _explicitSupabase;
   final http.Client _http;
+
+  SupabaseClient? get _client {
+    if (_explicitSupabase != null) return _explicitSupabase;
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static const String _cacheKeyPrefix = 'calora_ai_insights_';
 
@@ -49,8 +88,8 @@ class AiInsightsService {
     }
   }
 
-  /// Generate or retrieve AI Nutrition Coach report.
-  Future<AiInsightReport> getOrGenerateReport({
+  /// Detailed fetch returning server quota & typed error state (e.g. 429 QUOTA_EXCEEDED).
+  Future<AiInsightFetchResult> fetchReportDetailed({
     required UserProfile profile,
     required double avgCalories,
     required double avgProtein,
@@ -62,23 +101,22 @@ class AiInsightsService {
     required String locale,
     bool forceRefresh = false,
   }) async {
-    final userId = _supabase.auth.currentUser?.id ?? 'anonymous';
+    final userId = _client?.auth.currentUser?.id ?? 'anonymous';
 
     // 1. Check cache first unless forceRefresh is requested
     if (!forceRefresh) {
       final cached = await getCachedReport(userId);
       if (cached != null) {
         final age = DateTime.now().difference(cached.generatedAt);
-        // Cache is valid for 24 hours if data hasn't drastically changed
         if (age.inHours < 24) {
-          return cached;
+          return AiInsightFetchResult(report: cached, isFromCache: true);
         }
       }
     }
 
-    // 2. Attempt remote Gemini Edge Function
+    // 2. Attempt remote Gemini Edge Function (enforces Free weekly limit server-side)
     try {
-      final session = _supabase.auth.currentSession;
+      final session = _client?.auth.currentSession;
       final accessToken = session?.accessToken;
 
       final headers = <String, String>{
@@ -116,23 +154,85 @@ class AiInsightsService {
           .post(_endpoint, headers: headers, body: jsonEncode(payload))
           .timeout(const Duration(seconds: 25));
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        if (data['success'] == true && data['report'] != null) {
-          final reportJson = data['report'] as Map<String, dynamic>;
-          final report = AiInsightReport.fromJson(
-            reportJson,
-            model: data['model']?.toString() ?? 'gemini-3.1-flash-lite',
+      Map<String, dynamic>? decoded;
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+
+      final FeatureQuota? parsedQuota = decoded?['quota'] is Map
+          ? FeatureQuota.fromJson(
+              Map<String, dynamic>.from(decoded!['quota'] as Map),
+              fallbackFeature: AiFeature.generateInsights,
+            )
+          : null;
+
+      if (response.statusCode == 200 &&
+          decoded != null &&
+          decoded['success'] == true &&
+          decoded['report'] != null) {
+        final reportJson = Map<String, dynamic>.from(decoded['report'] as Map);
+        final report = AiInsightReport.fromJson(
+          reportJson,
+          model: decoded['model']?.toString() ?? 'gemini-3.1-flash-lite',
+        );
+        await saveReportToCache(userId, report);
+        return AiInsightFetchResult(report: report, quota: parsedQuota);
+      }
+
+      if (response.statusCode == 429 || decoded?['code'] == 'QUOTA_EXCEEDED') {
+        final fallbackQuota = parsedQuota ??
+            FeatureQuota.initial(AiFeature.generateInsights).copyWith(
+              used: AiFeature.generateInsights.freeLimit,
+              remaining: 0,
+              isLoaded: true,
+            );
+        return AiInsightFetchResult(
+          report: await getCachedReport(userId),
+          quota: fallbackQuota,
+          errorType: AiInsightErrorType.quotaExceeded,
+          errorMessage:
+              decoded?['error']?.toString() ?? 'Free weekly insight limit reached.',
+        );
+      }
+
+      if (response.statusCode == 401) {
+        if (forceRefresh) {
+          return AiInsightFetchResult(
+            report: await getCachedReport(userId),
+            errorType: AiInsightErrorType.authExpired,
+            errorMessage: 'Authentication required. Please log in again.',
           );
-          await saveReportToCache(userId, report);
-          return report;
         }
+      } else if (forceRefresh) {
+        return AiInsightFetchResult(
+          report: await getCachedReport(userId),
+          quota: parsedQuota,
+          errorType: AiInsightErrorType.server,
+          errorMessage: decoded?['error']?.toString() ??
+              'Server error (${response.statusCode}).',
+        );
+      }
+    } on TimeoutException {
+      if (forceRefresh) {
+        return AiInsightFetchResult(
+          report: await getCachedReport(userId),
+          errorType: AiInsightErrorType.network,
+          errorMessage: 'Network request timed out.',
+        );
       }
     } catch (e) {
-      debugPrint('[AiInsightsService] Remote Gemini call failed, falling back to local clinical engine: $e');
+      debugPrint('[AiInsightsService] Remote Gemini call failed: $e');
+      if (forceRefresh) {
+        return AiInsightFetchResult(
+          report: await getCachedReport(userId),
+          errorType: AiInsightErrorType.network,
+          errorMessage: 'Network error. Please check your connection.',
+        );
+      }
     }
 
-    // 3. Fallback: Local evidence-based clinical engine
+    // 3. Fallback for initial silent load when offline: Local evidence-based clinical engine
     final localReport = _generateLocalClinicalReport(
       profile: profile,
       avgCalories: avgCalories,
@@ -146,7 +246,46 @@ class AiInsightsService {
     );
 
     await saveReportToCache(userId, localReport);
-    return localReport;
+    return AiInsightFetchResult(report: localReport);
+  }
+
+  /// Generate or retrieve AI Nutrition Coach report (backward-compatible wrapper).
+  Future<AiInsightReport> getOrGenerateReport({
+    required UserProfile profile,
+    required double avgCalories,
+    required double avgProtein,
+    required double avgCarbs,
+    required double avgFat,
+    required int loggedDaysCount,
+    required List<String> recentFoods,
+    required Map<String, int> mealDistribution,
+    required String locale,
+    bool forceRefresh = false,
+  }) async {
+    final res = await fetchReportDetailed(
+      profile: profile,
+      avgCalories: avgCalories,
+      avgProtein: avgProtein,
+      avgCarbs: avgCarbs,
+      avgFat: avgFat,
+      loggedDaysCount: loggedDaysCount,
+      recentFoods: recentFoods,
+      mealDistribution: mealDistribution,
+      locale: locale,
+      forceRefresh: forceRefresh,
+    );
+    if (res.report != null) return res.report!;
+    return _generateLocalClinicalReport(
+      profile: profile,
+      avgCalories: avgCalories,
+      avgProtein: avgProtein,
+      avgCarbs: avgCarbs,
+      avgFat: avgFat,
+      loggedDaysCount: loggedDaysCount,
+      recentFoods: recentFoods,
+      mealDistribution: mealDistribution,
+      locale: locale,
+    );
   }
 
   /// High-accuracy local evidence-based clinical nutritionist generator

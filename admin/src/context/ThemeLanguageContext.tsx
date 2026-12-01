@@ -110,7 +110,7 @@ export const translations = {
     approvedTab: 'Approved',
     rejectedTab: 'Rejected',
     allTab: 'All',
-    resolutionRate: 'Completed Rate',
+    resolutionRate: 'Completion Rate',
     noRequestsFound: 'No requests found',
     noPendingRequests: 'No pending requests',
     noActivityYet: 'No activity yet',

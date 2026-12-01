@@ -1,4 +1,5 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -163,39 +164,40 @@ class CompactAuraOrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Ambient blurred lime glow
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-            child: Container(
-              width: size * 0.90,
-              height: size * 0.90,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  center: const Alignment(0.1, -0.1),
-                  radius: 0.85,
-                  colors: isDark
-                      ? [
-                          AppColors.accent.withValues(alpha: 0.28),
-                          const Color(0xFF064E3B).withValues(alpha: 0.60),
-                          Colors.transparent,
-                        ]
-                      : [
-                          AppColors.accent.withValues(alpha: 0.55),
-                          const Color(0xFF86EFAC).withValues(alpha: 0.35),
-                          Colors.transparent,
-                        ],
-                  stops: const [0.0, 0.50, 1.0],
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Ambient blurred lime glow (cached inside RepaintBoundary)
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              child: Container(
+                width: size * 0.90,
+                height: size * 0.90,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    center: const Alignment(0.1, -0.1),
+                    radius: 0.85,
+                    colors: isDark
+                        ? [
+                            AppColors.accent.withValues(alpha: 0.28),
+                            const Color(0xFF064E3B).withValues(alpha: 0.60),
+                            Colors.transparent,
+                          ]
+                        : [
+                            AppColors.accent.withValues(alpha: 0.55),
+                            const Color(0xFF86EFAC).withValues(alpha: 0.35),
+                            Colors.transparent,
+                          ],
+                    stops: const [0.0, 0.50, 1.0],
+                  ),
                 ),
               ),
             ),
-          ),
 
           // Inner dark vortex (matching deep center)
           Container(
@@ -242,6 +244,7 @@ class CompactAuraOrb extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

@@ -18,6 +18,7 @@ export interface Profile {
   avatar_url?: string;
   is_active?: boolean;
   is_blocked?: boolean;
+  is_premium?: boolean;
 }
 
 export interface FoodCategory {
@@ -38,6 +39,8 @@ export interface Food {
   fat_g: number;
   portion_grams?: number;
   source: string;
+  barcode?: string;
+  brand?: string;
   created_at?: string;
 }
 
@@ -60,6 +63,7 @@ export interface FoodRequest {
   fat_g: number;
   status: FoodRequestStatus;
   notes?: string;
+  barcode?: string;
   created_at: string;
 }
 

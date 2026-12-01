@@ -3,14 +3,27 @@ import { Profile } from '../types';
 
 export const userService = {
   async getAll(): Promise<Profile[]> {
-    const { data, error } = await supabase
+    let data: any[] | null = null;
+
+    const primaryRes = await supabase
       .from('profiles')
-      .select('id, full_name, email, role, created_at, avatar_url, is_blocked')
+      .select('id, full_name, email, role, created_at, avatar_url, is_blocked, is_premium')
       .order('created_at', { ascending: false });
 
-    if (error) {
-      console.error('Error fetching users from Supabase:', error);
-      throw error;
+    if (primaryRes.error) {
+      // Fallback if remote schema does not yet expose is_premium
+      const fallbackRes = await supabase
+        .from('profiles')
+        .select('id, full_name, email, role, created_at, avatar_url, is_blocked')
+        .order('created_at', { ascending: false });
+
+      if (fallbackRes.error) {
+        console.error('Error fetching users from Supabase:', fallbackRes.error);
+        throw fallbackRes.error;
+      }
+      data = fallbackRes.data;
+    } else {
+      data = primaryRes.data;
     }
 
     return (data || []).map((p: any) => ({
@@ -22,6 +35,7 @@ export const userService = {
       avatar_url: p.avatar_url,
       is_active: !p.is_blocked,
       is_blocked: p.is_blocked ?? false,
+      is_premium: Boolean(p.is_premium),
     })) as Profile[];
   },
 

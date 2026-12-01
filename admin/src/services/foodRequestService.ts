@@ -57,6 +57,7 @@ export const foodRequestService = {
       fat_g: Number(r.fat_g) || 0,
       status: r.status,
       notes: r.notes,
+      barcode: r.barcode || undefined,
       created_at: r.created_at,
     })) as FoodRequest[];
   },
@@ -74,7 +75,10 @@ export const foodRequestService = {
       throw fetchErr || new Error('Request not found');
     }
 
-    // 2. Insert into public.foods
+    const servingMatch = String(req.serving_label || '').match(/(\d+(?:\.\d+)?)\s*(?:g|ml)\b/i);
+    const parsedPortionGrams = servingMatch ? parseFloat(servingMatch[1]) : 100;
+
+    // 2. Insert into public.foods (preserving submitted barcode when present)
     const { data: createdFoodData, error: foodErr } = await supabase
       .from('foods')
       .insert({
@@ -85,7 +89,8 @@ export const foodRequestService = {
         protein_g: Number(req.protein_g) || 0,
         carbs_g: Number(req.carbs_g) || 0,
         fat_g: Number(req.fat_g) || 0,
-        portion_grams: 100,
+        portion_grams: parsedPortionGrams > 0 ? parsedPortionGrams : 100,
+        barcode: req.barcode || null,
         source: 'user_submission',
       })
       .select('*, food_categories(name)')
@@ -125,6 +130,7 @@ export const foodRequestService = {
       fat_g: Number(updatedReqData.fat_g) || 0,
       status: 'approved',
       notes: updatedReqData.notes,
+      barcode: updatedReqData.barcode || undefined,
       created_at: updatedReqData.created_at,
     };
 
@@ -168,6 +174,7 @@ export const foodRequestService = {
       fat_g: Number(data.fat_g) || 0,
       status: 'rejected',
       notes: data.notes,
+      barcode: data.barcode || undefined,
       created_at: data.created_at,
     } as FoodRequest;
   },

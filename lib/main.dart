@@ -8,6 +8,7 @@ import 'core/config/supabase_config.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'features/notifications/providers/meal_reminder_provider.dart';
 import 'features/splash/splash_screen.dart';
 
 List<CameraDescription> appCameras = [];
@@ -16,25 +17,24 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await EasyLocalization.ensureInitialized();
 
-  // On mobile, pre-fetching available cameras is helpful. On web, do it lazily in scanner to conserve memory.
-  if (!kIsWeb) {
-    try {
-      appCameras = await availableCameras();
-    } catch (e) {
-      debugPrint('availableCameras error: $e');
-    }
-
+  // Camera discovery is deferred lazily to the AI Scanner sheet so cold start stays fast.
+  Future<void> initNotifications() async {
+    if (kIsWeb) return;
     try {
       await NotificationService.instance.initialize();
+      await MealReminderNotifier.resyncSavedSchedules();
     } catch (e) {
       debugPrint('NotificationService init error: $e');
     }
   }
 
-  await Supabase.initialize(
-    url: SupabaseConfig.url,
-    publishableKey: SupabaseConfig.publishableKey,
-  );
+  await Future.wait<void>([
+    initNotifications(),
+    Supabase.initialize(
+      url: SupabaseConfig.url,
+      publishableKey: SupabaseConfig.publishableKey,
+    ),
+  ]);
 
   runApp(
     EasyLocalization(
