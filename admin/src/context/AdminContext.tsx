@@ -41,6 +41,7 @@ interface AdminContextType {
   toasts: Toast[];
   dismissToast: (id: string) => void;
   approveRequest: (requestId: string) => Promise<void>;
+  requestRevision: (requestId: string, reason: string) => Promise<void>;
   rejectRequest: (requestId: string, reason: string) => Promise<void>;
   addFood: (food: Omit<Food, 'id'>) => Promise<void>;
   updateFood: (id: string, updates: Partial<Food>) => Promise<void>;
@@ -176,22 +177,46 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const rejectRequest = async (requestId: string, reason: string) => {
+  const moderateRequestStatus = async (
+    requestId: string,
+    targetStatus: 'needs_revision' | 'rejected',
+    reason: string
+  ) => {
     try {
-      const updated = await foodRequestService.reject(requestId, reason);
+      const updated =
+        targetStatus === 'needs_revision'
+          ? await foodRequestService.requestRevision(requestId, reason)
+          : await foodRequestService.reject(requestId, reason);
       if (updated) {
         setRequests((prev) => prev.map((r) => (r.id === requestId ? updated : r)));
+        const isRevision = targetStatus === 'needs_revision';
         addActivity(
-          'Food request rejected',
-          `Admin rejected "${updated.food_name}": ${reason || 'Criteria not met'}.`,
-          'rejected'
+          isRevision ? 'Food revision requested' : 'Food request rejected',
+          isRevision
+            ? `Admin requested revision for "${updated.food_name}": ${reason.trim()}.`
+            : `Admin rejected "${updated.food_name}": ${reason.trim() || 'Criteria not met'}.`,
+          targetStatus
         );
-        showToast(`Rejected "${updated.food_name}". Reason recorded.`, 'warning');
+        showToast(
+          isRevision
+            ? `Requested revision for "${updated.food_name}". Contributor can fix and resubmit.`
+            : `Rejected "${updated.food_name}". Reason recorded.`,
+          'warning'
+        );
       }
     } catch (err: any) {
-      console.error('Failed to reject request:', err);
-      showToast(`Failed to reject request: ${err.message || 'Error'}`, 'danger');
+      console.error(`Failed to update request to ${targetStatus}:`, err);
+      showToast(`Failed to update request: ${err.message || 'Error'}`, 'danger');
+      throw err;
     }
+  };
+
+  const requestRevision = async (requestId: string, reason: string) => {
+    await moderateRequestStatus(requestId, 'needs_revision', reason);
+  };
+
+  const rejectRequest = async (requestId: string, reason: string) => {
+    await moderateRequestStatus(requestId, 'rejected', reason);
   };
 
   const addFood = async (food: Omit<Food, 'id'>) => {
@@ -380,6 +405,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     totalUsers: users.length,
     totalRequests: requests.length,
     pendingRequests: requests.filter((r) => r.status === 'pending').length,
+    needsRevisionRequests: requests.filter((r) => r.status === 'needs_revision').length,
     approvedRequests: requests.filter((r) => r.status === 'approved').length,
     rejectedRequests: requests.filter((r) => r.status === 'rejected').length,
     totalFoods: foods.length,
@@ -440,6 +466,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toasts,
         dismissToast,
         approveRequest,
+        requestRevision,
         rejectRequest,
         addFood,
         updateFood,

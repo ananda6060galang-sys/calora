@@ -5,6 +5,7 @@ import { FoodRequest } from '../../types';
 import {
   RiInboxArchiveFill,
   RiCheckFill,
+  RiRestartLine,
   RiCloseFill,
   RiArrowRightLine,
   RiSearchLine,
@@ -18,6 +19,10 @@ import {
 } from 'react-icons/ri';
 import { Link } from 'react-router-dom';
 import { formatTimeAgo } from '../../lib/utils';
+import {
+  RequestModerationConfirmModal,
+  ModerationConfirmAction,
+} from '../modals/RequestModerationConfirmModal';
 
 interface CustomerListTableProps {
   onOpenRequestModal?: (req: FoodRequest) => void;
@@ -29,8 +34,8 @@ type SortOrder = 'asc' | 'desc';
 export const CustomerListTable: React.FC<CustomerListTableProps> = ({
   onOpenRequestModal,
 }) => {
-  const { requests, approveRequest, rejectRequest, stats, users } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { requests, stats, users } = useAdmin();
+  const { t, language } = useThemeLanguage();
 
   const getSubmitterDisplayName = (req: FoodRequest) => {
     if (req.submitter_name && req.submitter_name !== 'Community Member') {
@@ -43,9 +48,15 @@ export const CustomerListTable: React.FC<CustomerListTableProps> = ({
 
   // 1. SEARCHING STATE
   const [searchTerm, setSearchTerm] = useState('');
+  const [confirmState, setConfirmState] = useState<{
+    request: FoodRequest;
+    action: ModerationConfirmAction;
+  } | null>(null);
 
   // 2. FILTERING STATE
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'needs_revision' | 'approved' | 'rejected'
+  >('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
   // 3. SORTING STATE
@@ -214,6 +225,19 @@ export const CustomerListTable: React.FC<CustomerListTableProps> = ({
               }`}
             >
               {t('pendingTab')}
+            </button>
+            <button
+              onClick={() => {
+                setStatusFilter('needs_revision');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                statusFilter === 'needs_revision'
+                  ? 'bg-amber-600 text-white shadow-2xs font-extrabold'
+                  : 'text-gray-500 hover:text-amber-600'
+              }`}
+            >
+              {t('needsRevisionTab')}
             </button>
             <button
               onClick={() => {
@@ -450,7 +474,7 @@ export const CustomerListTable: React.FC<CustomerListTableProps> = ({
 
                     {/* DATE */}
                     <td className="py-3.5 px-4 text-gray-400 dark:text-gray-500 text-[11px]">
-                      {formatTimeAgo(req.created_at)}
+                      {formatTimeAgo(req.created_at, language)}
                     </td>
 
                     {/* STATUS */}
@@ -459,30 +483,50 @@ export const CustomerListTable: React.FC<CustomerListTableProps> = ({
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold capitalize ${
                           req.status === 'approved'
                             ? 'bg-emerald-100 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84]'
+                            : req.status === 'needs_revision'
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                             : req.status === 'pending'
                             ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
                             : 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400'
                         }`}
                       >
-                        {req.status}
+                        {req.status === 'approved'
+                          ? t('approvedStatus')
+                          : req.status === 'needs_revision'
+                          ? t('needsRevisionStatus')
+                          : req.status === 'pending'
+                          ? t('pendingStatus')
+                          : t('rejectedStatus')}
                       </span>
                     </td>
 
                     {/* ACTIONS */}
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end space-x-1.5">
-                        {req.status === 'pending' && (
+                        {(req.status === 'pending' || req.status === 'needs_revision') && (
                           <>
                             <button
-                              onClick={() => approveRequest(req.id)}
-                              title="Quick Approve"
+                              type="button"
+                              onClick={() => setConfirmState({ request: req, action: 'approve' })}
+                              title={t('approveAndPublish')}
                               className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-[#14331C] text-[#16A34A] dark:text-[#3DDC84] hover:bg-emerald-100 dark:hover:bg-[#1C4627] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <RiCheckFill className="w-4 h-4" />
                             </button>
+                            {req.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmState({ request: req, action: 'needs_revision' })}
+                                title={t('needsRevisionAction')}
+                                className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60 flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <RiRestartLine className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
-                              onClick={() => rejectRequest(req.id, 'Nutritional data incomplete')}
-                              title="Quick Reject"
+                              type="button"
+                              onClick={() => setConfirmState({ request: req, action: 'reject' })}
+                              title={t('rejectSubmission')}
                               className="w-7 h-7 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/60 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <RiCloseFill className="w-4 h-4" />
@@ -586,6 +630,13 @@ export const CustomerListTable: React.FC<CustomerListTableProps> = ({
           </div>
         </div>
       </div>
+      {/* Moderation Validation & Confirmation Modal */}
+      <RequestModerationConfirmModal
+        request={confirmState?.request ?? null}
+        initialAction={confirmState?.action ?? 'approve'}
+        isOpen={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+      />
     </div>
   );
 };

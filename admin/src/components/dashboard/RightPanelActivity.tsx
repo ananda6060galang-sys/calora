@@ -6,7 +6,7 @@ import { PiDotsThreeBold, PiPulseFill } from 'react-icons/pi';
 
 export const RightPanelActivity: React.FC = () => {
   const { activities } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { t, language } = useThemeLanguage();
 
   const userAvatars = [
     'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
@@ -62,7 +62,7 @@ export const RightPanelActivity: React.FC = () => {
                   {act.description}
                 </p>
                 <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
-                  {formatTimeAgo(act.timestamp)}
+                  {formatTimeAgo(act.timestamp, language)}
                 </p>
               </div>
             </div>

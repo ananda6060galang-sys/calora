@@ -29,6 +29,7 @@ import '../providers/diary_provider.dart';
 import '../providers/food_request_provider.dart';
 import '../providers/scan_history_provider.dart';
 import 'scan_history_screen.dart';
+import 'scanner_hud_widgets.dart';
 
 /// Full-screen in-app AI Food Scanner screen closely matching the Figma reference design.
 class AiScannerSheet extends ConsumerStatefulWidget {
@@ -116,6 +117,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
       _initCamera();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
+          ref.read(aiScannerProvider.notifier).reset();
           ref.read(quotaProvider.notifier).refresh();
         }
       });
@@ -384,6 +386,42 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
         .id;
   }
 
+  void _recordAiScanHistory(
+    Food food, {
+    double? portionGrams,
+    String? imagePath,
+  }) {
+    final fallbackHint = widget.initialFoodName?.trim();
+    final isGenericAiName = food.name.isEmpty ||
+        food.name == 'Recognized Meal' ||
+        food.name == 'Packaged Food';
+    final resolvedName = !isGenericAiName
+        ? food.name
+        : (fallbackHint != null && fallbackHint.isNotEmpty
+            ? fallbackHint
+            : 'Food');
+    final grams = portionGrams ?? food.portionGrams ?? 100.0;
+    final resolvedServing = food.servingLabel.trim().isNotEmpty
+        ? food.servingLabel.trim()
+        : '1 serving (${grams.round()}g)';
+    final barcode = widget.initialBarcode?.trim();
+
+    ref.read(scanHistoryProvider.notifier).addScan(
+          id: food.id,
+          foodName: resolvedName,
+          calories: food.calories,
+          proteinG: food.proteinG,
+          carbsG: food.carbsG,
+          fatG: food.fatG,
+          scanType: ScanType.ai,
+          portionGrams: grams,
+          servingLabel: resolvedServing,
+          barcode: (barcode != null && barcode.isNotEmpty) ? barcode : food.barcode,
+          imagePath: imagePath ?? ref.read(aiScannerProvider).capturedFile?.path,
+          suggestedMeal: _selectedMeal,
+        );
+  }
+
   void _logToDiary(Food baseFood) {
     final fallbackHint = widget.initialFoodName?.trim();
     final controllerName = _nameController.text.trim();
@@ -431,21 +469,12 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
         );
 
     if (!_isHistoryPreview) {
-      // Save to Scan History
-      ref.read(scanHistoryProvider.notifier).addScan(
-            id: finalFood.id,
-            foodName: finalFood.name,
-            calories: finalFood.calories,
-            proteinG: finalFood.proteinG,
-            carbsG: finalFood.carbsG,
-            fatG: finalFood.fatG,
-            scanType: ScanType.ai,
-            portionGrams: portionGrams,
-            servingLabel: finalFood.servingLabel,
-            barcode: finalFood.barcode,
-            imagePath: ref.read(aiScannerProvider).capturedFile?.path,
-            suggestedMeal: _selectedMeal,
-          );
+      // Update Scan History entry (same food.id deduplicates cleanly)
+      _recordAiScanHistory(
+        finalFood,
+        portionGrams: portionGrams,
+        imagePath: ref.read(aiScannerProvider).capturedFile?.path,
+      );
 
       // Submit barcode + OCR nutrition facts to Calora moderation queue
       // so approved Indonesian packaged foods become instant hits in Calora DB.
@@ -555,7 +584,13 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
       );
     }
 
-    return Scaffold(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          ref.read(aiScannerProvider.notifier).reset();
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: false,
       body: Stack(
@@ -612,57 +647,70 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
 
           // ── LAYER 2: Four-Corner Scanning Frame ──
           Align(
-            alignment: const Alignment(0.0, -0.20),
-            child: SizedBox(
-              width: frameSize,
-              height: frameSize,
-              child: Stack(
-                children: [
-                  CustomPaint(
-                    size: Size(frameSize, frameSize),
-                    painter: const _CornerBracketsPainter(
-                      color: Colors.white,
-                      strokeWidth: 5.5,
-                      cornerLength: 44.0,
-                      cornerRadius: 16.0,
-                    ),
-                  ),
-                  if (scannerState.status == AiScannerStatus.analyzing)
-                    AnimatedBuilder(
-                      animation: _beamAnimation,
-                      builder: (context, child) {
-                        return Positioned(
-                          top: (frameSize - 4) * _beamAnimation.value,
-                          left: 12,
-                          right: 12,
-                          child: Container(
-                            height: 3,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  AppColors.accent.withValues(alpha: 0.0),
-                                  AppColors.accent,
-                                  AppColors.accent.withValues(alpha: 0.0),
+            alignment: const Alignment(0.0, -0.18),
+            child: AnimatedScale(
+              scale: scannerState.status == AiScannerStatus.analyzing ? 0.96 : 1.0,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              child: SizedBox(
+                width: frameSize,
+                height: frameSize,
+                child: Stack(
+                  children: [
+                    if (scannerState.status == AiScannerStatus.analyzing)
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18),
+                          child: AnimatedBuilder(
+                            animation: _beamAnimation,
+                            builder: (context, child) {
+                              return Stack(
+                                children: [
+                                  Positioned(
+                                    top: ((frameSize - 72) * _beamAnimation.value),
+                                    left: 0,
+                                    right: 0,
+                                    height: 72,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.transparent,
+                                            AppColors.accent.withValues(alpha: 0.16),
+                                            Colors.white.withValues(alpha: 0.22),
+                                            AppColors.accent.withValues(alpha: 0.10),
+                                            Colors.transparent,
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ],
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.accent.withValues(alpha: 0.6),
-                                  blurRadius: 10,
-                                  spreadRadius: 2,
-                                ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
-                        );
-                      },
+                        ),
+                      ),
+                    CustomPaint(
+                      size: Size(frameSize, frameSize),
+                      painter: _CornerBracketsPainter(
+                        color: scannerState.status == AiScannerStatus.analyzing
+                            ? AppColors.accent
+                            : Colors.white.withValues(alpha: 0.92),
+                        strokeWidth: 3.2,
+                        cornerLength: 34.0,
+                        cornerRadius: 18.0,
+                      ),
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
 
-          // ── LAYER 3: Top Navigation Bar & Compact Free Quota Pill ──
+          // ── LAYER 3: Top Navigation Bar & Minimal Quota Capsule ──
           SafeArea(
             child: Align(
               alignment: Alignment.topCenter,
@@ -675,7 +723,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         // Close button
-                        _buildTopCircleButton(
+                        ScannerFrostedIconButton(
                           icon: Icons.close_rounded,
                           onTap: () {
                             ref.read(aiScannerProvider.notifier).reset();
@@ -691,8 +739,8 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                                   : 'Nutrition Label')
                               : 'diary.aiScannerTitle'.tr(),
                           style: GoogleFonts.inter(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w600,
                             color: Colors.white,
                             letterSpacing: -0.3,
                           ),
@@ -702,12 +750,12 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _buildTopCircleButton(
+                            ScannerFrostedIconButton(
                               icon: Icons.history_rounded,
                               onTap: () => ScanHistoryScreen.show(context),
                             ),
                             const SizedBox(width: 8),
-                            _buildTopCircleButton(
+                            ScannerFrostedIconButton(
                               icon: Icons.more_horiz_rounded,
                               onTap: _showMoreMenu,
                             ),
@@ -716,20 +764,15 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                       ],
                     ),
                     if (widget.scanMode == 'nutrition_label') ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        context.locale.languageCode == 'id'
-                            ? 'Arahkan ke tabel Informasi Nilai Gizi'
-                            : 'Align with the Nutrition Facts label',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white70,
-                        ),
+                      const SizedBox(height: 10),
+                      ScannerViewfinderHintPill(
+                        text: context.locale.languageCode == 'id'
+                            ? 'Arahkan ke label gizi'
+                            : 'Align with nutrition label',
                       ),
                     ],
-                    if (!quotaState.isPremium) ...[
+                    if (!quotaState.isPremium &&
+                        scannerState.status != AiScannerStatus.analyzing) ...[
                       const SizedBox(height: 10),
                       UsageQuotaBadge(
                         quota: quotaState.scanFood,
@@ -749,61 +792,70 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
             SafeArea(
               child: Align(
                 alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 34),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Camera / Gallery switcher pill placed higher up
-                      _buildModeSwitcher(),
-                      const SizedBox(height: 60),
+                child: AnimatedOpacity(
+                  opacity:
+                      scannerState.status == AiScannerStatus.analyzing ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: scannerState.status == AiScannerStatus.analyzing,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 34),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Camera / Gallery switcher pill placed higher up
+                          _buildModeSwitcher(),
+                          const SizedBox(height: 60),
 
-                      // Capture controls row (Flash - Shutter - Flip)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 40),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            // Flash control
-                            _buildSideControlButton(
-                              child: Icon(
-                                _flashIndex == 1
-                                    ? Icons.flash_on_rounded
-                                    : (_flashIndex == 2
-                                        ? Icons.flash_auto_rounded
-                                        : Icons.flash_off_rounded),
-                                color: _flashIndex > 0
-                                    ? AppColors.accent
-                                    : Colors.white,
-                                size: 22,
-                              ),
-                              onTap: _toggleFlash,
-                            ),
-
-                            // Large Circular Shutter button
-                            _buildShutterButton(
-                              isAnalyzing: scannerState.status == AiScannerStatus.analyzing,
-                              onTap: _triggerCapture,
-                            ),
-
-                            // Camera flip control
-                            _buildSideControlButton(
-                              child: AnimatedRotation(
-                                turns: _flipAngle / (2 * math.pi),
-                                duration: const Duration(milliseconds: 350),
-                                curve: Curves.easeInOutBack,
-                                child: const Icon(
-                                  Icons.cached_rounded,
-                                  color: Colors.white,
-                                  size: 25,
+                          // Capture controls row (Flash - Shutter - Flip)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 40),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                // Flash control
+                                _buildSideControlButton(
+                                  child: Icon(
+                                    _flashIndex == 1
+                                        ? Icons.flash_on_rounded
+                                        : (_flashIndex == 2
+                                            ? Icons.flash_auto_rounded
+                                            : Icons.flash_off_rounded),
+                                    color: _flashIndex > 0
+                                        ? AppColors.accent
+                                        : Colors.white,
+                                    size: 22,
+                                  ),
+                                  onTap: _toggleFlash,
                                 ),
-                              ),
-                              onTap: _toggleFlip,
+
+                                // Large Circular Shutter button
+                                _buildShutterButton(
+                                  isAnalyzing: scannerState.status ==
+                                      AiScannerStatus.analyzing,
+                                  onTap: _triggerCapture,
+                                ),
+
+                                // Camera flip control
+                                _buildSideControlButton(
+                                  child: AnimatedRotation(
+                                    turns: _flipAngle / (2 * math.pi),
+                                    duration: const Duration(milliseconds: 350),
+                                    curve: Curves.easeInOutBack,
+                                    child: const Icon(
+                                      Icons.cached_rounded,
+                                      color: Colors.white,
+                                      size: 25,
+                                    ),
+                                  ),
+                                  onTap: _toggleFlip,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -817,6 +869,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
             _buildErrorOverlay(scannerState),
         ],
       ),
+    ),
     );
   }
 
@@ -889,25 +942,6 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
               ),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTopCircleButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 42,
-        width: 42,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.38),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Icon(icon, color: Colors.white, size: 20),
       ),
     );
   }
@@ -1107,51 +1141,40 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
   Widget _buildAnalyzingOverlay() {
     final isLabelMode = widget.scanMode == 'nutrition_label';
     final isId = context.locale.languageCode == 'id';
-    final statusLabel = isLabelMode
-        ? (isId ? 'Membaca label gizi...' : 'Reading nutrition label...')
-        : 'diary.analyzingFood'.tr();
+    final stages = isLabelMode
+        ? (isId
+            ? const [
+                'Membaca label gizi...',
+                'Menghitung takaran...',
+                'Menyiapkan detail...',
+              ]
+            : const [
+                'Reading nutrition label...',
+                'Computing macros...',
+                'Preparing details...',
+              ])
+        : (isId
+            ? const [
+                'Mengenali hidangan...',
+                'Menghitung porsi...',
+                'Menyusun nutrisi...',
+              ]
+            : const [
+                'Identifying dish...',
+                'Estimating portion...',
+                'Calculating nutrition...',
+              ]);
 
-    return Align(
-      alignment: const Alignment(0.0, 0.46),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 32),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        decoration: BoxDecoration(
-          color: const Color(0xFF141619).withValues(alpha: 0.86),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.14),
-            width: 1,
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+          child: ScannerStatusHud(
+            stages: stages,
+            cancelLabel: isId ? 'Batal' : 'Cancel',
+            onCancel: () => ref.read(aiScannerProvider.notifier).reset(),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.45),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                color: AppColors.accent,
-                strokeWidth: 2.4,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              statusLabel,
-              style: GoogleFonts.inter(
-                color: Colors.white,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -1651,7 +1674,7 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
                           const SizedBox(width: 8),
                           _buildTopWhiteButton(
                             icon: Icons.close_rounded,
-                            onTap: () => Navigator.of(context).pop(),
+                            onTap: () => ref.read(aiScannerProvider.notifier).reset(),
                           ),
                         ],
                       ),
@@ -1664,15 +1687,25 @@ class _AiScannerSheetState extends ConsumerState<AiScannerSheet>
       ),
     );
 
+    final wrapped = PopScope(
+      canPop: isHistoryPreview,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !isHistoryPreview) {
+          ref.read(aiScannerProvider.notifier).reset();
+        }
+      },
+      child: content,
+    );
+
     if (kIsWeb) {
       return Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
-          child: content,
+          child: wrapped,
         ),
       );
     }
-    return content;
+    return wrapped;
   }
 
   Widget _buildTopWhiteButton({
@@ -2461,7 +2494,11 @@ class _CornerBracketsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CornerBracketsPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.cornerLength != cornerLength ||
+      oldDelegate.cornerRadius != cornerRadius;
 }
 
 /// Subtle grid pattern for camera viewfinder backdrop when no image is loaded.

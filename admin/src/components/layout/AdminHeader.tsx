@@ -577,7 +577,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
                                 {req.submitter_name || 'Mobile User'} · {req.calories} kcal
                               </p>
                               <span className="text-[10px] text-[#8E9B90] block mt-0.5">
-                                {formatTimeAgo(req.created_at)}
+                                {formatTimeAgo(req.created_at, language)}
                               </span>
                             </div>
                           </div>
@@ -610,7 +610,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
                               </p>
                             </div>
                             <span className="text-[10px] text-[#8E9B90] shrink-0">
-                              {formatTimeAgo(act.timestamp)}
+                              {formatTimeAgo(act.timestamp, language)}
                             </span>
                           </div>
                         ))}

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useAdmin } from '../../context/AdminContext';
 import { useThemeLanguage } from '../../context/ThemeLanguageContext';
-import { Food, FoodRequest } from '../../types';
+import { Food, FoodRequest, FoodRequestStatus } from '../../types';
 import { Pagination } from '../ui/Pagination';
 import { ChevronDown, Pencil, Eye } from 'lucide-react';
 import { formatLocaleDate } from '../../lib/utils';
@@ -21,7 +21,7 @@ type UnifiedRow = {
   protein: number;
   carbs: number;
   fat: number;
-  status: 'pending' | 'approved' | 'rejected' | 'published';
+  status: FoodRequestStatus | 'published';
   dateStr?: string;
   rawFood?: Food;
   rawRequest?: FoodRequest;
@@ -34,7 +34,7 @@ export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = (
   const { foods, requests, searchQuery } = useAdmin();
   const { language } = useThemeLanguage();
 
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'published'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'needs_revision' | 'approved' | 'published'>('all');
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 4;
@@ -109,9 +109,10 @@ export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = (
     return `2,${y1} 16,${Math.round((y1 + y2) / 2)} 30,${y2} 44,${y3} 58,${y4}`;
   };
 
-  const statusLabels: Record<'all' | 'pending' | 'approved' | 'published', string> = {
+  const statusLabels: Record<'all' | 'pending' | 'needs_revision' | 'approved' | 'published', string> = {
     all: language === 'id' ? 'Semua Status' : 'All Status',
     pending: language === 'id' ? 'Menunggu' : 'Pending',
+    needs_revision: language === 'id' ? 'Butuh Revisi' : 'Needs Revision',
     approved: language === 'id' ? 'Disetujui' : 'Approved',
     published: language === 'id' ? 'Terbit' : 'Published',
   };
@@ -136,7 +137,7 @@ export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = (
 
             {isStatusMenuOpen && (
               <div className="absolute right-0 mt-1.5 w-40 bg-white dark:bg-[#181E19] border border-[#E3EAE5] dark:border-[#2A342B] rounded-2xl shadow-xl py-1.5 z-30 text-xs font-medium">
-                {(['all', 'pending', 'approved', 'published'] as const).map((key) => (
+                {(['all', 'pending', 'needs_revision', 'approved', 'published'] as const).map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -183,7 +184,7 @@ export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = (
                 </tr>
               ) : (
                 visibleRows.map((row, rowIdx) => {
-                  const isAmber = row.status === 'pending';
+                  const isAmber = row.status === 'pending' || row.status === 'needs_revision';
                   const isGreen = row.status === 'approved';
                   const strokeColor = row.fat > row.protein && row.fat > 10 ? '#DC2626' : '#16A34A';
 
@@ -259,10 +260,18 @@ export const PublicFoodDatabaseTable: React.FC<PublicFoodDatabaseTableProps> = (
                             ? language === 'id'
                               ? 'Menunggu'
                               : 'Pending'
+                            : row.status === 'needs_revision'
+                            ? language === 'id'
+                              ? 'Butuh Revisi'
+                              : 'Needs Revision'
                             : row.status === 'approved'
                             ? language === 'id'
                               ? 'Disetujui'
                               : 'Approved'
+                            : row.status === 'rejected'
+                            ? language === 'id'
+                              ? 'Ditolak'
+                              : 'Rejected'
                             : language === 'id'
                             ? 'Terbit'
                             : 'Published'}

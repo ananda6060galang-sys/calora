@@ -75,6 +75,10 @@ export const foodRequestService = {
       throw fetchErr || new Error('Request not found');
     }
 
+    if (req.status === 'approved') {
+      throw new Error('This food request has already been approved.');
+    }
+
     const servingMatch = String(req.serving_label || '').match(/(\d+(?:\.\d+)?)\s*(?:g|ml)\b/i);
     const parsedPortionGrams = servingMatch ? parseFloat(servingMatch[1]) : 100;
 
@@ -142,20 +146,29 @@ export const foodRequestService = {
     return { updatedRequest, createdFood };
   },
 
-  async reject(requestId: string, reason: string): Promise<FoodRequest> {
+  async _updateModerationStatus(
+    requestId: string,
+    status: 'needs_revision' | 'rejected',
+    reason: string
+  ): Promise<FoodRequest> {
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      throw new Error('Moderation notes are required.');
+    }
+
     const { data, error } = await supabase
       .from('food_request')
       .update({
-        status: 'rejected',
-        notes: reason,
+        status,
+        notes: trimmedReason,
       })
       .eq('id', requestId)
       .select('*, food_categories(name)')
       .single();
 
     if (error || !data) {
-      console.error('Error rejecting food request:', error);
-      throw error || new Error('Failed to reject request');
+      console.error(`Error updating food request to ${status}:`, error);
+      throw error || new Error(`Failed to update request status to ${status}`);
     }
 
     return {
@@ -172,11 +185,19 @@ export const foodRequestService = {
       protein_g: Number(data.protein_g) || 0,
       carbs_g: Number(data.carbs_g) || 0,
       fat_g: Number(data.fat_g) || 0,
-      status: 'rejected',
+      status,
       notes: data.notes,
       barcode: data.barcode || undefined,
       created_at: data.created_at,
     } as FoodRequest;
+  },
+
+  async requestRevision(requestId: string, reason: string): Promise<FoodRequest> {
+    return this._updateModerationStatus(requestId, 'needs_revision', reason);
+  },
+
+  async reject(requestId: string, reason: string): Promise<FoodRequest> {
+    return this._updateModerationStatus(requestId, 'rejected', reason);
   },
 
   async delete(requestId: string): Promise<boolean> {

@@ -9,6 +9,7 @@ import { formatTimeAgo } from '../lib/utils';
 import {
   Clock,
   CheckCircle2,
+  RotateCcw,
   BarChart3,
   Plus,
   Check,
@@ -16,6 +17,10 @@ import {
   ArrowUpRight,
   FileText,
 } from 'lucide-react';
+import {
+  RequestModerationConfirmModal,
+  ModerationConfirmAction,
+} from '../components/modals/RequestModerationConfirmModal';
 
 interface OutletContextType {
   handleOpenRequestModal: (req: FoodRequest) => void;
@@ -25,23 +30,22 @@ interface OutletContextType {
 export const FoodRequests: React.FC = () => {
   const { handleOpenRequestModal, handleOpenFoodModal } =
     useOutletContext<OutletContextType>();
-  const { stats, requests, users, approveRequest, rejectRequest } = useAdmin();
+  const { stats, requests, users } = useAdmin();
   const { t, language } = useThemeLanguage();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get('id');
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(focusId);
-  const [isDeclining, setIsDeclining] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    request: FoodRequest;
+    action: ModerationConfirmAction;
+  } | null>(null);
 
   useEffect(() => {
     if (focusId) {
       setSelectedRequestId(focusId);
     }
   }, [focusId]);
-  const [declineReason, setDeclineReason] = useState(
-    'Nutritional data requires verified portion & label values.'
-  );
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resolutionRate =
     stats.totalRequests > 0
@@ -57,12 +61,12 @@ export const FoodRequests: React.FC = () => {
       const explicit = requests.find((r) => r.id === selectedRequestId);
       if (explicit) return explicit;
     }
-    return requests.find((r) => r.status === 'pending') || requests[0] || null;
+    return (
+      requests.find((r) => r.status === 'pending' || r.status === 'needs_revision') ||
+      requests[0] ||
+      null
+    );
   }, [requests, selectedRequestId]);
-
-  useEffect(() => {
-    setIsDeclining(false);
-  }, [activeSpotlight?.id]);
 
   const submitterInfo = useMemo(() => {
     if (!activeSpotlight) return { name: 'Calora User', avatar: undefined };
@@ -89,29 +93,6 @@ export const FoodRequests: React.FC = () => {
     const fPct = Math.max(0, 100 - pPct - cPct);
     return { pPct, cPct, fPct };
   }, [activeSpotlight]);
-
-  const handleApproveInline = async () => {
-    if (!activeSpotlight || isSubmitting) return;
-    setIsSubmitting(true);
-    await approveRequest(activeSpotlight.id);
-    setIsSubmitting(false);
-  };
-
-  const handleConfirmDecline = async () => {
-    if (!activeSpotlight || isSubmitting) return;
-    setIsSubmitting(true);
-    await rejectRequest(
-      activeSpotlight.id,
-      declineReason.trim() || 'Nutritional data incomplete'
-    );
-    setIsSubmitting(false);
-    setIsDeclining(false);
-  };
-
-  const quickDeclineChips =
-    language === 'id'
-      ? ['Data kalori tidak wajar', 'Makro belum lengkap', 'Duplikat menu katalog']
-      : ['Unrealistic calorie estimate', 'Incomplete macro breakdown', 'Duplicate catalog item'];
 
   return (
     <div className="space-y-6 font-sans pb-12">
@@ -207,16 +188,20 @@ export const FoodRequests: React.FC = () => {
                 <span
                   className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${
                     activeSpotlight.status === 'pending'
-                      ? 'bg-[#F2F2F7] dark:bg-[#2C2C2E] border-[#E5E5EA] dark:border-[#38383A] text-[#3A3A3C] dark:text-zinc-200'
-                      : activeSpotlight.status === 'approved'
-                      ? 'bg-[#1C1C1E] border-[#1C1C1E] text-white dark:bg-white dark:border-white dark:text-[#1C1C1E]'
-                      : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] border-[#E5E5EA] dark:border-[#38383A] text-[#6E6E73] dark:text-zinc-400'
+                        ? 'bg-[#F2F2F7] dark:bg-[#2C2C2E] border-[#E5E5EA] dark:border-[#38383A] text-[#3A3A3C] dark:text-zinc-200'
+                        : activeSpotlight.status === 'needs_revision'
+                        ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-300'
+                        : activeSpotlight.status === 'approved'
+                        ? 'bg-[#1C1C1E] border-[#1C1C1E] text-white dark:bg-white dark:border-white dark:text-[#1C1C1E]'
+                        : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] border-[#E5E5EA] dark:border-[#38383A] text-[#6E6E73] dark:text-zinc-400'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
                       activeSpotlight.status === 'pending'
                         ? 'bg-[#8E8E93]'
+                        : activeSpotlight.status === 'needs_revision'
+                        ? 'bg-amber-500'
                         : activeSpotlight.status === 'approved'
                         ? 'bg-current'
                         : 'bg-[#8E8E93]'
@@ -227,6 +212,8 @@ export const FoodRequests: React.FC = () => {
                       ? language === 'id'
                         ? 'Menunggu Tinjauan'
                         : 'Pending Review'
+                      : activeSpotlight.status === 'needs_revision'
+                      ? t('needsRevisionStatus')
                       : activeSpotlight.status === 'approved'
                       ? language === 'id'
                         ? 'Disetujui'
@@ -290,7 +277,7 @@ export const FoodRequests: React.FC = () => {
                     </div>
                   </div>
                   <span className="text-[11px] font-medium text-[#8E8E93] shrink-0">
-                    {formatTimeAgo(activeSpotlight.created_at)}
+                    {formatTimeAgo(activeSpotlight.created_at, language)}
                   </span>
                 </div>
 
@@ -402,94 +389,49 @@ export const FoodRequests: React.FC = () => {
                 </div>
               </div>
 
-              {/* Inline Apple-style Decline Feedback Sheet */}
-              {isDeclining && activeSpotlight.status === 'pending' && (
-                <div className="rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-[#E5E5EA] dark:border-[#38383A] p-4 space-y-3 animate-row-in">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
-                      {language === 'id' ? 'Alasan Penolakan' : 'Decline Feedback'}
-                    </span>
+              {/* Actions (All require confirmation modal) */}
+              {activeSpotlight.status === 'pending' || activeSpotlight.status === 'needs_revision' ? (
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({ request: activeSpotlight, action: 'approve' })
+                    }
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#1C1C1E] hover:bg-[#2C2C2E] dark:bg-white dark:hover:bg-[#F2F2F7] text-white dark:text-[#1C1C1E] text-xs sm:text-sm font-semibold flex items-center justify-center space-x-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E] dark:focus-visible:ring-white"
+                  >
+                    <Check className="w-4 h-4 stroke-[2.2]" />
+                    <span>{language === 'id' ? 'Setujui & Terbitkan' : 'Approve & Publish'}</span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {activeSpotlight.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmState({
+                            request: activeSpotlight,
+                            action: 'needs_revision',
+                          })
+                        }
+                        className="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/35 dark:hover:bg-amber-950/55 border border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-300 text-xs sm:text-sm font-semibold flex items-center justify-center space-x-1.5 cursor-pointer transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{t('needsRevisionAction')}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setIsDeclining(false)}
-                      aria-label="Close feedback form"
-                      className="text-[#8E8E93] hover:text-[#1C1C1E] dark:hover:text-white cursor-pointer"
+                      onClick={() =>
+                        setConfirmState({ request: activeSpotlight, action: 'reject' })
+                      }
+                      className={`${
+                        activeSpotlight.status === 'pending' ? '' : 'col-span-2'
+                      } py-2.5 px-3 rounded-xl bg-[#F2F2F7] hover:bg-rose-50 hover:text-rose-700 dark:bg-[#2C2C2E] dark:hover:bg-rose-950/40 dark:hover:text-rose-300 text-[#1C1C1E] dark:text-white text-xs sm:text-sm font-semibold flex items-center justify-center space-x-1.5 cursor-pointer transition-colors`}
                     >
                       <X className="w-3.5 h-3.5" />
+                      <span>{t('rejectSubmission')}</span>
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {quickDeclineChips.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => setDeclineReason(chip)}
-                        className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
-                          declineReason === chip
-                            ? 'bg-[#1C1C1E] border-[#1C1C1E] text-white dark:bg-white dark:border-white dark:text-[#1C1C1E] font-semibold'
-                            : 'bg-white dark:bg-[#1C1C1E] border-[#E5E5EA] dark:border-[#38383A] text-[#3A3A3C] dark:text-zinc-300 hover:bg-[#FAFAFA]'
-                        }`}
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                  <textarea
-                    value={declineReason}
-                    onChange={(e) => setDeclineReason(e.target.value)}
-                    rows={2}
-                    className="w-full text-xs p-3 rounded-xl bg-white dark:bg-[#1C1C1E] border border-[#E5E5EA] dark:border-[#38383A] text-[#1C1C1E] dark:text-white placeholder-[#8E8E93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E] dark:focus-visible:ring-white"
-                    placeholder={
-                      language === 'id'
-                        ? 'Tambahkan catatan singkat untuk pengguna...'
-                        : 'Brief note shown to contributor...'
-                    }
-                  />
                 </div>
-              )}
-
-              {/* Actions */}
-              {activeSpotlight.status === 'pending' ? (
-                isDeclining ? (
-                  <div className="flex items-center space-x-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setIsDeclining(false)}
-                      disabled={isSubmitting}
-                      className="px-4 py-2.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] dark:bg-[#2C2C2E] dark:hover:bg-[#3A3A3C] text-xs font-semibold text-[#1C1C1E] dark:text-zinc-200 transition-colors cursor-pointer"
-                    >
-                      {language === 'id' ? 'Batal' : 'Cancel'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleConfirmDecline}
-                      disabled={isSubmitting}
-                      className="flex-1 py-2.5 rounded-xl bg-[#FF3B30] hover:bg-rose-600 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF3B30]"
-                    >
-                      {language === 'id' ? 'Konfirmasi Tolak' : 'Confirm Decline'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center space-x-2.5">
-                    <button
-                      type="button"
-                      onClick={handleApproveInline}
-                      disabled={isSubmitting}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-[#1C1C1E] hover:bg-[#2C2C2E] dark:bg-white dark:hover:bg-[#F2F2F7] text-white dark:text-[#1C1C1E] text-xs sm:text-sm font-semibold flex items-center justify-center space-x-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E] dark:focus-visible:ring-white"
-                    >
-                      <Check className="w-4 h-4 stroke-[2.2]" />
-                      <span>{language === 'id' ? 'Setujui & Terbitkan' : 'Approve & Publish'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsDeclining(true)}
-                      disabled={isSubmitting}
-                      className="px-5 py-2.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] dark:bg-[#2C2C2E] dark:hover:bg-[#3A3A3C] text-[#1C1C1E] dark:text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E] dark:focus-visible:ring-white"
-                    >
-                      {language === 'id' ? 'Tolak' : 'Decline'}
-                    </button>
-                  </div>
-                )
               ) : (
                 <button
                   type="button"
@@ -507,6 +449,13 @@ export const FoodRequests: React.FC = () => {
           )}
         </aside>
       </div>
+
+      <RequestModerationConfirmModal
+        request={confirmState?.request ?? null}
+        initialAction={confirmState?.action ?? 'approve'}
+        isOpen={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+      />
     </div>
   );
 };

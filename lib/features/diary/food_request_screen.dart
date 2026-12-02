@@ -69,7 +69,11 @@ class _FoodRequestScreenState extends ConsumerState<FoodRequestScreen> {
       _fatCtrl.text = edit.fatG.toStringAsFixed(
         edit.fatG.truncateToDouble() == edit.fatG ? 0 : 1,
       );
-      if (edit.notes != null && edit.notes!.trim().isNotEmpty) {
+      final isModeratorReview = edit.status.toLowerCase() == 'needs_revision' ||
+          edit.status.toLowerCase() == 'rejected';
+      if (!isModeratorReview &&
+          edit.notes != null &&
+          edit.notes!.trim().isNotEmpty) {
         _notesCtrl.text = edit.notes!;
         _showNotes = true;
       }
@@ -394,6 +398,76 @@ class _FoodRequestScreenState extends ConsumerState<FoodRequestScreen> {
                 physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
                 children: [
+                  if (widget.editRequest != null &&
+                      (widget.editRequest!.status.toLowerCase() ==
+                              'needs_revision' ||
+                          widget.editRequest!.status.toLowerCase() ==
+                              'rejected') &&
+                      widget.editRequest!.notes != null &&
+                      widget.editRequest!.notes!.trim().isNotEmpty) ...[
+                    Builder(
+                      builder: (context) {
+                        final isRevision =
+                            widget.editRequest!.status.toLowerCase() ==
+                                'needs_revision';
+                        final accent =
+                            isRevision ? AppColors.warning : AppColors.danger;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.35),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                isRevision
+                                    ? Icons.edit_note_rounded
+                                    : Icons.info_outline_rounded,
+                                size: 20,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'profile.curatorNotesTitle'.tr(),
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: isRevision
+                                            ? (isDark
+                                                ? const Color(0xFFFBBF24)
+                                                : const Color(0xFFB45309))
+                                            : AppColors.danger,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      widget.editRequest!.notes!,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                   if (widget.initialBarcode != null) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 16),

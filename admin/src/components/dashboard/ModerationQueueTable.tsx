@@ -5,8 +5,13 @@ import { FoodRequest } from '../../types';
 import { Pagination } from '../ui/Pagination';
 import { BulkRejectRequestModal } from '../modals/BulkRejectRequestModal';
 import {
+  RequestModerationConfirmModal,
+  ModerationConfirmAction,
+} from '../modals/RequestModerationConfirmModal';
+import {
   Inbox,
   CheckCircle2,
+  RotateCcw,
   XCircle,
   Search,
   ChevronUp,
@@ -36,8 +41,8 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
   onSelectRequest,
   isFullPage = false,
 }) => {
-  const { requests, approveRequest, rejectRequest, approveRequests, rejectRequests, deleteRequests, users, searchQuery } = useAdmin();
-  const { t } = useThemeLanguage();
+  const { requests, approveRequests, rejectRequests, deleteRequests, users, searchQuery } = useAdmin();
+  const { t, language } = useThemeLanguage();
 
   const getSubmitterDisplayName = (req: FoodRequest) => {
     if (req.submitter_name && req.submitter_name !== 'Community Member') {
@@ -56,12 +61,18 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkRejectModalOpen, setIsBulkRejectModalOpen] = useState<boolean>(false);
+  const [confirmState, setConfirmState] = useState<{
+    request: FoodRequest;
+    action: ModerationConfirmAction;
+  } | null>(null);
 
   // 1. SEARCHING STATE
   const [searchTerm, setSearchTerm] = useState('');
 
   // 2. FILTERING STATE
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'needs_revision' | 'approved' | 'rejected'
+  >('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
   // 3. SORTING STATE
@@ -93,6 +104,10 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
   // Counts for status tabs
   const pendingCount = useMemo(() => requests.filter((r) => r.status === 'pending').length, [requests]);
+  const needsRevisionCount = useMemo(
+    () => requests.filter((r) => r.status === 'needs_revision').length,
+    [requests]
+  );
   const approvedCount = useMemo(() => requests.filter((r) => r.status === 'approved').length, [requests]);
   const rejectedCount = useMemo(() => requests.filter((r) => r.status === 'rejected').length, [requests]);
 
@@ -175,6 +190,11 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
   const handleBulkApprove = async () => {
     const pendingIds = selectedRequests.filter((r) => r.status === 'pending').map((r) => r.id);
     if (pendingIds.length === 0) return;
+    const msg =
+      language === 'id'
+        ? `Setujui ${pendingIds.length} pengajuan makanan terpilih dan terbitkan ke database publik?`
+        : `Approve ${pendingIds.length} selected submissions and publish them to the public catalog?`;
+    if (!window.confirm(msg)) return;
     await approveRequests(pendingIds);
     setSelectedIds([]);
   };
@@ -283,7 +303,20 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                   : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
-              Pending ({pendingCount})
+              {t('pendingTab')} ({pendingCount})
+            </button>
+            <button
+              onClick={() => {
+                setStatusFilter('needs_revision');
+                setCurrentPage(1);
+              }}
+              className={`px-3.5 py-1.5 rounded-[9px] transition-colors cursor-pointer whitespace-nowrap ${
+                statusFilter === 'needs_revision'
+                  ? 'bg-amber-500 text-white font-bold'
+                  : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
+              }`}
+            >
+              {t('needsRevisionTab')} ({needsRevisionCount})
             </button>
             <button
               onClick={() => {
@@ -296,7 +329,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                   : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
-              Approved ({approvedCount})
+              {t('approvedTab')} ({approvedCount})
             </button>
             <button
               onClick={() => {
@@ -309,7 +342,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                   : 'text-[#5E6D61] hover:text-[#0B1B10] dark:text-[#98A89A] dark:hover:text-white'
               }`}
             >
-              Rejected ({rejectedCount})
+              {t('rejectedTab')} ({rejectedCount})
             </button>
           </div>
         </div>
@@ -615,7 +648,7 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
 
                     {/* DATE */}
                     <td className="py-3.5 px-3 text-stone-500 dark:text-stone-400 text-xs font-medium whitespace-nowrap">
-                      {formatTimeAgo(req.created_at)}
+                      {formatTimeAgo(req.created_at, language)}
                     </td>
 
                     {/* STATUS */}
@@ -624,12 +657,20 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${
                           req.status === 'approved'
                             ? 'bg-emerald-50 border-emerald-200 text-[#15803D] dark:bg-[#14331C] dark:border-[#24472D] dark:text-[#4ADE80]'
+                            : req.status === 'needs_revision'
+                            ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950/35 dark:border-amber-800/50 dark:text-amber-300'
                             : req.status === 'pending'
                             ? 'bg-[#F4F6F4] dark:bg-[#1E251F] text-[#3F4E43] dark:text-stone-300 border-[#DCE4DD] dark:border-[#2E382F]'
                             : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/50'
                         }`}
                       >
-                        {req.status}
+                        {req.status === 'approved'
+                          ? t('approvedStatus')
+                          : req.status === 'needs_revision'
+                          ? t('needsRevisionStatus')
+                          : req.status === 'pending'
+                          ? t('pendingStatus')
+                          : t('rejectedStatus')}
                       </span>
                     </td>
 
@@ -639,18 +680,33 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="flex items-center justify-end space-x-1.5">
-                        {req.status === 'pending' && (
+                        {(req.status === 'pending' || req.status === 'needs_revision') && (
                           <>
                             <button
-                              onClick={() => approveRequest(req.id)}
-                              title="Approve submission"
+                              type="button"
+                              onClick={() => setConfirmState({ request: req, action: 'approve' })}
+                              title={t('approveAndPublish')}
+                              aria-label={`${t('approveAndPublish')} ${req.food_name}`}
                               className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-[#14331C] border border-emerald-200 dark:border-[#24472D] text-[#16A34A] dark:text-[#3DDC84] hover:bg-[#16A34A] hover:text-white dark:hover:bg-[#3DDC84] dark:hover:text-[#0B1B10] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <CheckCircle2 className="w-4 h-4" strokeWidth={1.8} />
                             </button>
+                            {req.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmState({ request: req, action: 'needs_revision' })}
+                                title={t('needsRevisionAction')}
+                                aria-label={`${t('needsRevisionAction')} ${req.food_name}`}
+                                className="w-8 h-8 rounded-full bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/50 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:border-amber-500 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="w-4 h-4" strokeWidth={1.8} />
+                              </button>
+                            )}
                             <button
-                              onClick={() => rejectRequest(req.id, 'Nutritional data incomplete')}
-                              title="Reject submission"
+                              type="button"
+                              onClick={() => setConfirmState({ request: req, action: 'reject' })}
+                              title={t('rejectSubmission')}
+                              aria-label={`${t('rejectSubmission')} ${req.food_name}`}
                               className="w-8 h-8 rounded-full bg-[#F4F7F4] dark:bg-[#1A241E] border border-[#DCE5DD] dark:border-[#2D382D] text-[#5E6D61] dark:text-[#98A89A] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <XCircle className="w-4 h-4" strokeWidth={1.8} />
@@ -697,6 +753,14 @@ export const ModerationQueueTable: React.FC<ModerationQueueTableProps> = ({
         count={selectedIds.length}
         onClose={() => setIsBulkRejectModalOpen(false)}
         onConfirm={handleConfirmBulkReject}
+      />
+
+      {/* Moderation Validation & Confirmation Modal */}
+      <RequestModerationConfirmModal
+        request={confirmState?.request ?? null}
+        initialAction={confirmState?.action ?? 'approve'}
+        isOpen={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
       />
     </div>
   );

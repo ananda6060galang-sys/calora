@@ -55,13 +55,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final String title;
     switch (kind) {
       case MealReminderKind.breakfast:
-        title = 'Waktu Sarapan';
+        title = 'notifications.breakfastTime'.tr();
         break;
       case MealReminderKind.lunch:
-        title = 'Waktu Makan Siang';
+        title = 'notifications.lunchTime'.tr();
         break;
       case MealReminderKind.dinner:
-        title = 'Waktu Makan Malam';
+        title = 'notifications.dinnerTime'.tr();
         break;
     }
 
@@ -91,7 +91,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Notifikasi uji coba terkirim.',
+          'notifications.testSent'.tr(),
           style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
         ),
         backgroundColor: const Color(0xFF1E241E),
@@ -152,7 +152,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
-              'PENGINGAT MAKAN',
+              'notifications.mealRemindersSection'.tr(),
               style: GoogleFonts.inter(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -172,7 +172,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             child: Column(
               children: [
                 _MinimalMealRow(
-                  label: 'Sarapan',
+                  label: 'diary.meals.breakfast'.tr(),
                   config: mealReminders.breakfast,
                   isDark: isDark,
                   textPrimary: textPrimary,
@@ -196,7 +196,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   child: Divider(height: 1, thickness: 0.5, color: dividerColor),
                 ),
                 _MinimalMealRow(
-                  label: 'Makan Siang',
+                  label: 'diary.meals.lunch'.tr(),
                   config: mealReminders.lunch,
                   isDark: isDark,
                   textPrimary: textPrimary,
@@ -220,7 +220,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   child: Divider(height: 1, thickness: 0.5, color: dividerColor),
                 ),
                 _MinimalMealRow(
-                  label: 'Makan Malam',
+                  label: 'diary.meals.dinner'.tr(),
                   config: mealReminders.dinner,
                   isDark: isDark,
                   textPrimary: textPrimary,
@@ -252,7 +252,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Pengingat harian otomatis',
+                  'notifications.autoDailyReminder'.tr(),
                   style: GoogleFonts.inter(
                     fontSize: 11.5,
                     color: textSecondary,
@@ -264,7 +264,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Text(
-                      'Tes Notifikasi',
+                      'notifications.testNotification'.tr(),
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -283,7 +283,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
-              'AKTIVITAS & CATATAN',
+              'notifications.activityNotesSection'.tr(),
               style: GoogleFonts.inter(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -312,7 +312,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'Semua catatan sudah rapi',
+                    'notifications.allCaughtUpShort'.tr(),
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,

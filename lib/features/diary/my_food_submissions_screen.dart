@@ -30,7 +30,8 @@ class MyFoodSubmissionsScreen extends ConsumerStatefulWidget {
 
 class _MyFoodSubmissionsScreenState
     extends ConsumerState<MyFoodSubmissionsScreen> {
-  String _statusFilter = 'all'; // 'all' | 'pending' | 'approved' | 'rejected'
+  String _statusFilter =
+      'all'; // 'all' | 'pending' | 'needs_revision' | 'approved' | 'rejected'
 
   void _openSubmitFood(BuildContext context) {
     Navigator.of(context).push(
@@ -120,6 +121,9 @@ class _MyFoodSubmissionsScreenState
 
     final pendingCount =
         ordered.where((r) => r.status.toLowerCase() == 'pending').length;
+    final needsRevisionCount = ordered
+        .where((r) => r.status.toLowerCase() == 'needs_revision')
+        .length;
     final approvedCount =
         ordered.where((r) => r.status.toLowerCase() == 'approved').length;
     final rejectedCount =
@@ -227,6 +231,18 @@ class _MyFoodSubmissionsScreenState
                             borderColor: borderColor,
                             textSecondary: textSecondary,
                             onTap: () => _setFilter('pending'),
+                          ),
+                          const SizedBox(width: 8),
+                          _StatusFilterChip(
+                            label: isId
+                                ? 'Butuh Revisi ($needsRevisionCount)'
+                                : 'Needs Revision ($needsRevisionCount)',
+                            isSelected: _statusFilter == 'needs_revision',
+                            isDark: isDark,
+                            surfaceAlt: surfaceAlt,
+                            borderColor: borderColor,
+                            textSecondary: textSecondary,
+                            onTap: () => _setFilter('needs_revision'),
                           ),
                           const SizedBox(width: 8),
                           _StatusFilterChip(
@@ -411,29 +427,12 @@ class _FoodSubmissionCard extends StatelessWidget {
     return match.name;
   }
 
-  ({Color dotColor, Color textColor, String label}) _statusMeta() {
-    switch (request.status.toLowerCase()) {
-      case 'approved':
-        return (
-          dotColor: AppColors.success,
-          textColor: isDark ? AppColors.success : const Color(0xFF15803D),
-          label: 'profile.statusApproved'.tr(),
-        );
-      case 'rejected':
-        return (
-          dotColor: AppColors.danger,
-          textColor: AppColors.danger,
-          label: 'profile.statusRejected'.tr(),
-        );
-      case 'pending':
-      default:
-        return (
-          dotColor: AppColors.warning,
-          textColor: textSecondary,
-          label: 'profile.statusPending'.tr(),
-        );
-    }
-  }
+  ({Color dotColor, Color textColor, String label}) _statusMeta() =>
+      _foodRequestStatusMeta(
+        request.status,
+        isDark: isDark,
+        fallbackTextColor: textSecondary,
+      );
 
   String _formatDate(DateTime date, BuildContext context) {
     final isId = context.locale.languageCode == 'id';
@@ -457,7 +456,15 @@ class _FoodSubmissionCard extends StatelessWidget {
     final categoryIcon = _categoryIcon(categoryName);
     final status = _statusMeta();
     final dateStr = _formatDate(request.createdAt, context);
-    final isRejected = request.status.toLowerCase() == 'rejected';
+    final statusLower = request.status.toLowerCase();
+    final isNeedsRevision = statusLower == 'needs_revision';
+    final isRejected = statusLower == 'rejected';
+    final hasModeratorFeedback = isNeedsRevision || isRejected;
+    final feedbackAccentColor =
+        isNeedsRevision ? AppColors.warning : AppColors.danger;
+    final feedbackTextColor = isNeedsRevision
+        ? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))
+        : (isDark ? const Color(0xFFFF9494) : AppColors.danger);
 
     return Container(
       decoration: BoxDecoration(
@@ -629,8 +636,8 @@ class _FoodSubmissionCard extends StatelessWidget {
                   ],
                 ),
 
-                // Rejection feedback line (only when rejected & notes exist)
-                if (isRejected &&
+                // Moderator revision / rejection feedback preview
+                if (hasModeratorFeedback &&
                     request.notes != null &&
                     request.notes!.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -641,10 +648,10 @@ class _FoodSubmissionCard extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.danger.withValues(alpha: 0.08),
+                      color: feedbackAccentColor.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                       border: Border.all(
-                        color: AppColors.danger.withValues(alpha: 0.25),
+                        color: feedbackAccentColor.withValues(alpha: 0.30),
                         width: 0.8,
                       ),
                     ),
@@ -655,9 +662,7 @@ class _FoodSubmissionCard extends StatelessWidget {
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         height: 1.35,
-                        color: isDark
-                            ? const Color(0xFFFF9494)
-                            : AppColors.danger,
+                        color: feedbackTextColor,
                       ),
                     ),
                   ),
@@ -697,40 +702,29 @@ class _FoodSubmissionDetailSheet extends StatelessWidget {
     return match.name;
   }
 
-  ({Color dotColor, Color textColor, String label}) _statusMeta() {
-    switch (request.status.toLowerCase()) {
-      case 'approved':
-        return (
-          dotColor: AppColors.success,
-          textColor: isDark ? AppColors.success : const Color(0xFF15803D),
-          label: 'profile.statusApproved'.tr(),
-        );
-      case 'rejected':
-        return (
-          dotColor: AppColors.danger,
-          textColor: AppColors.danger,
-          label: 'profile.statusRejected'.tr(),
-        );
-      case 'pending':
-      default:
-        return (
-          dotColor: AppColors.warning,
-          textColor: isDark
-              ? AppColors.darkTextSecondary
-              : AppColors.lightTextSecondary,
-          label: 'profile.statusPending'.tr(),
-        );
-    }
-  }
+  ({Color dotColor, Color textColor, String label}) _statusMeta() =>
+      _foodRequestStatusMeta(
+        request.status,
+        isDark: isDark,
+        fallbackTextColor:
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final isId = context.locale.languageCode == 'id';
     final categoryName = _categoryName();
     final status = _statusMeta();
 
-    final isApproved = request.status.toLowerCase() == 'approved';
-    final isRejected = request.status.toLowerCase() == 'rejected';
+    final statusLower = request.status.toLowerCase();
+    final isApproved = statusLower == 'approved';
+    final isNeedsRevision = statusLower == 'needs_revision';
+    final isRejected = statusLower == 'rejected';
+    final needsAction = isNeedsRevision || isRejected;
+    final feedbackAccent =
+        isNeedsRevision ? AppColors.warning : AppColors.danger;
+    final feedbackLabelColor = isNeedsRevision
+        ? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))
+        : AppColors.danger;
 
     final bgColor = isDark ? AppColors.darkBg : AppColors.lightBg;
     final surfaceColor =
@@ -903,13 +897,13 @@ class _FoodSubmissionDetailSheet extends StatelessWidget {
                       request.notes!.trim().isNotEmpty) ...[
                     const SizedBox(height: 18),
                     Text(
-                      isRejected
+                      needsAction
                           ? 'profile.curatorNotesTitle'.tr().toUpperCase()
                           : 'profile.userNotesTitle'.tr().toUpperCase(),
                       style: GoogleFonts.inter(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: isRejected ? AppColors.danger : textSecondary,
+                        color: needsAction ? feedbackLabelColor : textSecondary,
                         letterSpacing: 0.4,
                       ),
                     ),
@@ -918,13 +912,13 @@ class _FoodSubmissionDetailSheet extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: isRejected
-                            ? AppColors.danger.withValues(alpha: 0.08)
+                        color: needsAction
+                            ? feedbackAccent.withValues(alpha: 0.10)
                             : surfaceColor,
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         border: Border.all(
-                          color: isRejected
-                              ? AppColors.danger.withValues(alpha: 0.28)
+                          color: needsAction
+                              ? feedbackAccent.withValues(alpha: 0.30)
                               : borderColor,
                           width: 1,
                         ),
@@ -1010,10 +1004,8 @@ class _FoodSubmissionDetailSheet extends StatelessWidget {
                               onPressed: onEdit,
                               icon: const Icon(Icons.edit_rounded, size: 17),
                               label: Text(
-                                isRejected
-                                    ? (isId
-                                        ? 'Revisi & Ajukan'
-                                        : 'Revise & Resubmit')
+                                needsAction
+                                    ? 'profile.reviseAndResubmit'.tr()
                                     : 'profile.editSubmission'.tr(),
                                 style: GoogleFonts.inter(
                                   fontSize: 14,
@@ -1040,6 +1032,40 @@ class _FoodSubmissionDetailSheet extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+({Color dotColor, Color textColor, String label}) _foodRequestStatusMeta(
+  String status, {
+  required bool isDark,
+  required Color fallbackTextColor,
+}) {
+  switch (status.toLowerCase()) {
+    case 'approved':
+      return (
+        dotColor: AppColors.success,
+        textColor: isDark ? AppColors.success : const Color(0xFF15803D),
+        label: 'profile.statusApproved'.tr(),
+      );
+    case 'needs_revision':
+      return (
+        dotColor: AppColors.warning,
+        textColor: isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+        label: 'profile.statusNeedsRevision'.tr(),
+      );
+    case 'rejected':
+      return (
+        dotColor: AppColors.danger,
+        textColor: AppColors.danger,
+        label: 'profile.statusRejected'.tr(),
+      );
+    case 'pending':
+    default:
+      return (
+        dotColor: AppColors.warning,
+        textColor: fallbackTextColor,
+        label: 'profile.statusPending'.tr(),
+      );
   }
 }
 

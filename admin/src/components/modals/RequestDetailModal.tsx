@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FoodRequest } from '../../types';
 import { useAdmin } from '../../context/AdminContext';
@@ -9,6 +9,7 @@ import {
   Check,
   AlertCircle,
   Clock,
+  RotateCcw,
 } from 'lucide-react';
 import { formatDate } from '../../lib/utils';
 
@@ -23,13 +24,21 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { approveRequest, rejectRequest, users } = useAdmin();
+  const { approveRequest, requestRevision, rejectRequest, users } = useAdmin();
   const { t, language } = useThemeLanguage();
   const [rejectReason, setRejectReason] = useState(
     'Nutritional breakdown requires standard recipe or manufacturer packaging verification.'
   );
-  const [isRejecting, setIsRejecting] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    null | 'approve' | 'needs_revision' | 'reject'
+  >(null);
+  const [validationError, setValidationError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setPendingAction(null);
+    setValidationError('');
+  }, [isOpen, request?.id]);
 
   const macroRatio = useMemo(() => {
     if (!request) return { pPct: 33, cPct: 34, fPct: 33 };
@@ -53,22 +62,34 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   const submitterAvatar =
     request.submitter_avatar || users.find((u) => u.id === request.user_id)?.avatar_url;
 
-  const handleApprove = async () => {
-    setIsSubmitting(true);
-    await approveRequest(request.id);
-    setIsSubmitting(false);
-    onClose();
+  const handleConfirmAction = async () => {
+    if (!pendingAction || isSubmitting) return;
+    if (pendingAction !== 'approve' && !rejectReason.trim()) {
+      setValidationError(t('moderationReasonRequired'));
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      setValidationError('');
+      if (pendingAction === 'approve') {
+        await approveRequest(request.id);
+      } else if (pendingAction === 'needs_revision') {
+        await requestRevision(request.id, rejectReason.trim());
+      } else {
+        await rejectRequest(request.id, rejectReason.trim());
+      }
+      setPendingAction(null);
+      onClose();
+    } catch (err: any) {
+      setValidationError(err?.message || 'Failed to update submission');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleReject = async () => {
-    setIsSubmitting(true);
-    await rejectRequest(request.id, rejectReason.trim());
-    setIsSubmitting(false);
-    setIsRejecting(false);
-    onClose();
-  };
-
-  const isPending = request.status === 'pending';
+  const canModerate =
+    request.status === 'pending' || request.status === 'needs_revision';
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/55 backdrop-blur-sm overflow-y-auto animate-fade-in">
@@ -116,6 +137,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
               className={`px-2.5 py-1 text-xs font-semibold rounded-md capitalize shrink-0 border ${
                 request.status === 'approved'
                   ? 'bg-[#18181B] border-[#18181B] text-white dark:bg-white dark:border-white dark:text-[#09090B]'
+                  : request.status === 'needs_revision'
+                  ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-300'
                   : request.status === 'rejected'
                   ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300'
                   : 'bg-[#F4F4F5] dark:bg-[#1C1C20] border-[#E4E4E7] dark:border-[#27272A] text-[#09090B] dark:text-zinc-200'
@@ -123,6 +146,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             >
               {request.status === 'approved'
                 ? t('approvedStatus')
+                : request.status === 'needs_revision'
+                ? t('needsRevisionStatus')
                 : request.status === 'rejected'
                 ? t('rejectedStatus')
                 : t('pendingStatus')}
@@ -243,50 +268,92 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             )}
           </div>
 
-          {/* Rejection Input */}
-          {isRejecting && (
+          {/* Confirmation / Notes Section */}
+          {pendingAction === 'approve' && (
+            <div className="space-y-1.5 p-4 rounded-xl bg-emerald-50 dark:bg-[#14331C] border border-emerald-200 dark:border-[#24472D] animate-row-in">
+              <p className="text-xs font-bold text-[#15803D] dark:text-[#4ADE80]">
+                {t('confirmApproveTitle')}
+              </p>
+              <p className="text-xs text-[#2E5436] dark:text-emerald-200/90 leading-relaxed">
+                {t('confirmApproveDesc')}
+              </p>
+            </div>
+          )}
+
+          {(pendingAction === 'needs_revision' || pendingAction === 'reject') && (
             <div className="space-y-2 p-4 rounded-xl bg-[#F4F4F5] dark:bg-[#1C1C20] border border-[#E4E4E7] dark:border-[#27272A] animate-row-in">
-              <label className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center space-x-1.5">
+              <label
+                className={`text-xs font-semibold flex items-center space-x-1.5 ${
+                  pendingAction === 'needs_revision'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
                 <AlertCircle className="w-4 h-4 stroke-[2]" />
-                <span>{t('rejectReasonPrompt')}</span>
+                <span>
+                  {pendingAction === 'needs_revision'
+                    ? t('revisionNotesPrompt')
+                    : t('rejectReasonPrompt')}
+                </span>
               </label>
               <textarea
                 value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
+                onChange={(e) => {
+                  setRejectReason(e.target.value);
+                  if (validationError) setValidationError('');
+                }}
                 rows={2}
                 className="w-full text-xs p-3 rounded-lg border border-[#D4D4D8] dark:border-[#27272A] bg-white dark:bg-[#141417] text-[#09090B] dark:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100"
                 placeholder={
                   language === 'id'
-                    ? 'Jelaskan alasan penolakan agar pengguna dapat memperbarui...'
-                    : 'Explain why this submission does not meet verification standards...'
+                    ? 'Tulis catatan perbaikan atau alasan agar pengguna tahu apa yang harus diubah...'
+                    : 'Explain what needs revision or why this does not meet standards...'
                 }
               />
+              {validationError && (
+                <p className="text-xs text-rose-600 dark:text-rose-400">{validationError}</p>
+              )}
             </div>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end px-6 py-4 bg-[#FAFAFA] dark:bg-[#141417] border-t border-[#E4E4E7] dark:border-[#27272A] space-x-2.5">
+        <div className="flex items-center justify-end flex-wrap gap-2 px-6 py-4 bg-[#FAFAFA] dark:bg-[#141417] border-t border-[#E4E4E7] dark:border-[#27272A]">
           <button
-            onClick={onClose}
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => (pendingAction ? setPendingAction(null) : onClose())}
             className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#52525B] dark:text-zinc-300 hover:bg-[#F4F4F5] dark:hover:bg-[#1C1C20] transition-colors cursor-pointer"
           >
-            {t('cancel')}
+            {pendingAction ? (language === 'id' ? 'Kembali' : 'Back') : t('cancel')}
           </button>
 
-          {isPending && (
+          {canModerate && (
             <>
-              {!isRejecting ? (
+              {!pendingAction ? (
                 <>
                   <button
-                    onClick={() => setIsRejecting(true)}
+                    type="button"
+                    onClick={() => setPendingAction('reject')}
                     disabled={isSubmitting}
-                    className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#09090B] dark:text-zinc-200 bg-white dark:bg-[#1C1C20] hover:bg-[#F4F4F5] border border-[#E4E4E7] dark:border-[#27272A] transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 bg-white dark:bg-[#1C1C20] hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-[#E4E4E7] dark:border-[#27272A] transition-colors cursor-pointer"
                   >
                     {t('rejectSubmission')}
                   </button>
+                  {request.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingAction('needs_revision')}
+                      disabled={isSubmitting}
+                      className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 hover:bg-amber-100 border border-amber-200 dark:border-amber-800/50 flex items-center space-x-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{t('needsRevisionAction')}</span>
+                    </button>
+                  )}
                   <button
-                    onClick={handleApprove}
+                    type="button"
+                    onClick={() => setPendingAction('approve')}
                     disabled={isSubmitting}
                     className="px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#18181B] text-white dark:bg-[#FAFAFA] dark:text-[#09090B] hover:bg-[#27272A] dark:hover:bg-[#E4E4E7] transition-colors flex items-center space-x-1.5 cursor-pointer"
                   >
@@ -296,11 +363,22 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                 </>
               ) : (
                 <button
-                  onClick={handleReject}
+                  type="button"
+                  onClick={handleConfirmAction}
                   disabled={isSubmitting}
-                  className="px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-rose-600 text-white hover:bg-rose-500 transition-colors cursor-pointer"
+                  className={`px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer ${
+                    pendingAction === 'approve'
+                      ? 'bg-[#16A34A] hover:bg-emerald-700'
+                      : pendingAction === 'needs_revision'
+                      ? 'bg-amber-500 hover:bg-amber-600'
+                      : 'bg-rose-600 hover:bg-rose-500'
+                  }`}
                 >
-                  {t('confirmReject')}
+                  {pendingAction === 'approve'
+                    ? t('confirmApproveBtn')
+                    : pendingAction === 'needs_revision'
+                    ? t('confirmRevisionBtn')
+                    : t('confirmRejectBtn')}
                 </button>
               )}
             </>

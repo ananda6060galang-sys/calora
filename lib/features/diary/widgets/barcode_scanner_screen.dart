@@ -21,6 +21,7 @@ import '../providers/diary_provider.dart';
 import '../providers/scan_history_provider.dart';
 import 'ai_scanner_sheet.dart';
 import 'scan_history_screen.dart';
+import 'scanner_hud_widgets.dart';
 
 /// Full-screen Barcode Food Scanner for Calora.
 /// Follows Figma specifications:
@@ -314,20 +315,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
         final initialGrams = foundFood.portionGrams ?? 100.0;
         _gramController.text = initialGrams.round().toString();
 
-        // Record to Scan History
-        ref.read(scanHistoryProvider.notifier).addScan(
-              id: foundFood.id,
-              foodName: foundFood.name,
-              calories: foundFood.calories,
-              proteinG: foundFood.proteinG,
-              carbsG: foundFood.carbsG,
-              fatG: foundFood.fatG,
-              scanType: ScanType.barcode,
-              portionGrams: foundFood.portionGrams,
-              servingLabel: foundFood.servingLabel,
-              barcode: barcode,
-              suggestedMeal: _selectedMeal,
-            );
+        _recordBarcodeScanHistory(foundFood, barcode: barcode);
 
         setState(() {
           _isSearching = false;
@@ -461,6 +449,28 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
     }
   }
 
+  void _recordBarcodeScanHistory(
+    Food food, {
+    int? calories,
+    double servings = 1.0,
+    double? portionGrams,
+    String? barcode,
+  }) {
+    ref.read(scanHistoryProvider.notifier).addScan(
+          id: food.id,
+          foodName: food.name,
+          calories: calories ?? food.calories,
+          proteinG: food.proteinG * servings,
+          carbsG: food.carbsG * servings,
+          fatG: food.fatG * servings,
+          scanType: ScanType.barcode,
+          portionGrams: portionGrams ?? food.portionGrams,
+          servingLabel: food.servingLabel,
+          barcode: barcode ?? _lastScannedBarcode ?? food.barcode,
+          suggestedMeal: _selectedMeal,
+        );
+  }
+
   // ── ADD TO FOOD DIARY ─────────────────────────────────────────────────────
 
   void _addToFoodDiary() {
@@ -490,6 +500,13 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
           _selectedDate,
           portionGrams: totalGrams,
         );
+
+    _recordBarcodeScanHistory(
+      entryFood,
+      calories: calculatedCalories,
+      servings: _servings,
+      portionGrams: totalGrams,
+    );
 
     if (Navigator.canPop(context)) {
       Navigator.pop(context, entryFood);
@@ -851,83 +868,67 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
                             ),
                           ),
 
-                          // Neon Corner Brackets
+                          // Refined Corner Brackets (white by default, snaps to lime on lock-on)
                           CustomPaint(
                             size: Size(currentRect.width, currentRect.height),
                             painter: _CornerBracketPainter(
-                              color: _scannerLime,
-                              strokeWidth: _isLockedOn ? 5.0 : 4.5,
+                              color: _isLockedOn
+                                  ? _scannerLime
+                                  : Colors.white.withValues(alpha: 0.92),
+                              strokeWidth: _isLockedOn ? 3.5 : 3.0,
                               cornerLength: math.min(
                                 currentRect.width * 0.22,
-                                32.0,
+                                30.0,
                               ),
-                              radius: 14.0,
+                              radius: 16.0,
                             ),
                           ),
 
-                          // Animated Scan Laser Beam (only while actively searching)
+                          // Subtle translucent hairline sweep while actively scanning
                           if (!_isSearching && !_isLockedOn && !_showProductFound)
                             AnimatedBuilder(
                               animation: _beamAnimation,
                               builder: (context, child) {
                                 final topOffset = _beamAnimation.value *
-                                    (currentRect.height - 6);
+                                    (currentRect.height - 32);
                                 return Positioned(
                                   top: topOffset,
-                                  left: 10,
-                                  right: 10,
+                                  left: 12,
+                                  right: 12,
                                   child: Container(
-                                    height: 3.0,
+                                    height: 32,
                                     decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(2),
                                       gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
                                         colors: [
-                                          _scannerLime.withValues(alpha: 0.0),
-                                          _scannerLime.withValues(alpha: 0.95),
-                                          _scannerLime.withValues(alpha: 0.0),
+                                          Colors.transparent,
+                                          _scannerLime.withValues(alpha: 0.20),
+                                          Colors.transparent,
                                         ],
                                       ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: _scannerLime.withValues(alpha: 0.55),
-                                          blurRadius: 10,
-                                          spreadRadius: 1,
-                                        ),
-                                      ],
                                     ),
                                   ),
                                 );
                               },
                             ),
 
-                          // Minimal viewfinder status text
-                          if (!_showProductFound)
+                          // Quiet frosted viewfinder hint pill
+                          if (!_showProductFound && !_isSearching)
                             Positioned(
-                              bottom: -28,
+                              bottom: -42,
                               left: 0,
                               right: 0,
                               child: Center(
-                                child: Text(
-                                  _isLockedOn
+                                child: ScannerViewfinderHintPill(
+                                  isHighlighted: _isLockedOn,
+                                  text: _isLockedOn
                                       ? (context.locale.languageCode == 'id'
                                           ? 'Terdeteksi'
                                           : 'Detected')
                                       : (context.locale.languageCode == 'id'
                                           ? 'Arahkan ke barcode'
                                           : 'Point at barcode'),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: _isLockedOn
-                                        ? _scannerLime
-                                        : Colors.white.withValues(alpha: 0.8),
-                                    shadows: const [
-                                      Shadow(
-                                        color: Color(0x88000000),
-                                        blurRadius: 6,
-                                      ),
-                                    ],
-                                  ),
                                 ),
                               ),
                             ),
@@ -939,39 +940,26 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
               },
             ),
 
-          // ── LAYER 4: Finding Food Loading Overlay ──
+          // ── LAYER 4: Bottom Frosted Lookup HUD ──
           if (_isSearching)
-            Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.82),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: _scannerLime.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(_scannerLime),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Text(
-                      'diary.findingFood'.tr(),
-                      style: GoogleFonts.inter(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: MediaQuery.of(context).padding.bottom + 40,
+              child: Center(
+                child: ScannerStatusHud(
+                  stages: context.locale.languageCode == 'id'
+                      ? const [
+                          'Mencari produk...',
+                          'Mengambil data nutrisi...',
+                        ]
+                      : const [
+                          'Looking up product...',
+                          'Fetching nutrition facts...',
+                        ],
+                  cancelLabel:
+                      context.locale.languageCode == 'id' ? 'Batal' : 'Cancel',
+                  onCancel: _resetScan,
                 ),
               ),
             ),
@@ -1020,7 +1008,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
               ),
             ),
 
-          // ── LAYER 6: Top App Bar (Figma Page 2) ──
+          // ── LAYER 6: Top App Bar ──
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
             left: 20,
@@ -1030,24 +1018,17 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
               children: [
                 _buildCircleButton(
                   icon: Icons.close_rounded,
-                  tooltip: 'Tutup',
+                  tooltip: 'diary.close'.tr(),
                   isLightSurface: showTopWhiteButtons,
                   onTap: () => Navigator.pop(context),
                 ),
                 Text(
-                  'Scan Barcode',
+                  'diary.barcodeTitle'.tr(),
                   style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w600,
                     color: Colors.white,
                     letterSpacing: -0.3,
-                    shadows: const [
-                      Shadow(
-                        color: Color(0x66000000),
-                        blurRadius: 8,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
                   ),
                 ),
                 _buildCircleButton(
@@ -1115,10 +1096,10 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
                               ),
                               const SizedBox(width: 7),
                               Text(
-                                'Camera',
+                                'diary.scanWithCamera'.tr(),
                                 style: GoogleFonts.inter(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: const Color(0xFF0F1410),
                                 ),
                               ),
@@ -1286,7 +1267,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Scan Barcode',
+                              'diary.barcodeTitle'.tr(),
                               style: GoogleFonts.inter(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
@@ -2471,46 +2452,12 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
     Color color = Colors.white,
     bool isLightSurface = false,
   }) {
-    final bgColor = isLightSurface
-        ? Colors.white
-        : Colors.black.withValues(alpha: 0.48);
-    final fgColor = isLightSurface ? const Color(0xFF0F1410) : color;
-    final borderColor = isLightSurface
-        ? Colors.black.withValues(alpha: 0.06)
-        : Colors.white.withValues(alpha: 0.18);
-
-    return Tooltip(
-      message: tooltip ?? '',
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: bgColor,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: borderColor,
-              width: 1,
-            ),
-            boxShadow: isLightSurface
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, color: fgColor, size: 20),
-        ),
-      ),
+    return ScannerFrostedIconButton(
+      icon: icon,
+      onTap: onTap,
+      tooltip: tooltip,
+      iconColor: color,
+      isLightSurface: isLightSurface,
     );
   }
 }
@@ -2617,5 +2564,9 @@ class _CornerBracketPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CornerBracketPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CornerBracketPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.cornerLength != cornerLength ||
+      oldDelegate.radius != radius;
 }

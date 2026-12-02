@@ -45,6 +45,16 @@ class _ScanHistoryScreenState extends ConsumerState<ScanHistoryScreen> {
   String _searchQuery = '';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(scanHistoryProvider.notifier).load();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();

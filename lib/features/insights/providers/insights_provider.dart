@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/ai_insights_service.dart';
@@ -61,6 +62,27 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
   List<DiaryEntry> _diaryEntries;
   final AiInsightsService _aiService;
   final void Function(FeatureQuota quota)? _onQuotaUpdated;
+  String _activeLocale = 'en';
+
+  String _currentUserId() {
+    try {
+      return Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
+    } catch (_) {
+      return 'anonymous';
+    }
+  }
+
+  Future<String> _resolveInitialLocale() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('locale');
+      if (saved != null && saved.isNotEmpty) {
+        return saved.toLowerCase().startsWith('id') ? 'id' : 'en';
+      }
+    } catch (_) {}
+    final sys = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+    return sys == 'id' ? 'id' : 'en';
+  }
 
   /// Recalculates numeric insight metrics when profile or diary entries change
   /// without tearing down [InsightsNotifier] or re-running [_initAiReport].
@@ -87,23 +109,39 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
   }
 
   Future<void> _initAiReport() async {
-    String userId = 'anonymous';
-    try {
-      userId = Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
-    } catch (_) {}
-    final cached = await _aiService.getCachedReport(userId);
+    _activeLocale = await _resolveInitialLocale();
+    final userId = _currentUserId();
+    final cached = await _aiService.getCachedReport(userId, locale: _activeLocale);
     if (!mounted) return;
     if (cached != null) {
       state = state.copyWith(aiReport: cached);
     } else {
-      await fetchAiReport(forceRefresh: false);
+      await fetchAiReport(forceRefresh: false, locale: _activeLocale);
+    }
+  }
+
+  /// Syncs the AI Coach report language with the active UI locale without
+  /// burning quota if a localized report is already cached.
+  Future<void> syncLocale(String locale) async {
+    final normalized = locale.toLowerCase().startsWith('id') ? 'id' : 'en';
+    if (normalized == _activeLocale && state.aiReport != null) return;
+    _activeLocale = normalized;
+    final userId = _currentUserId();
+    final cached = await _aiService.getCachedReport(userId, locale: normalized);
+    if (!mounted) return;
+    if (cached != null) {
+      state = state.copyWith(aiReport: cached);
+    } else if (!state.isLoadingAiReport) {
+      await fetchAiReport(forceRefresh: false, locale: normalized);
     }
   }
 
   Future<AiInsightErrorType> fetchAiReport({
     bool forceRefresh = false,
-    String locale = 'id',
+    String? locale,
   }) async {
+    final effectiveLocale = locale ?? _activeLocale;
+    _activeLocale = effectiveLocale;
     state = state.copyWith(
       isLoadingAiReport: true,
       aiReportError: null,
@@ -159,7 +197,7 @@ class InsightsNotifier extends StateNotifier<InsightsState> {
             ? recentFoods
             : ['Nasi Putih', 'Dada Ayam', 'Telur Rebus', 'Tempe'],
         mealDistribution: mealDist,
-        locale: locale,
+        locale: effectiveLocale,
         forceRefresh: forceRefresh,
       );
 

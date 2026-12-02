@@ -64,13 +64,16 @@ class AiInsightsService {
   Uri get _endpoint =>
       Uri.parse('${SupabaseConfig.url}/functions/v1/generate-insights');
 
-  String _cacheKey(String userId) => '$_cacheKeyPrefix$userId';
+  String _cacheKey(String userId, String locale) => '$_cacheKeyPrefix${userId}_$locale';
 
   /// Retrieve cached report from local storage if available.
-  Future<AiInsightReport?> getCachedReport(String userId) async {
+  Future<AiInsightReport?> getCachedReport(
+    String userId, {
+    String locale = 'en',
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_cacheKey(userId));
+      final raw = prefs.getString(_cacheKey(userId, locale));
       return AiInsightReport.deserialize(raw);
     } catch (e) {
       debugPrint('[AiInsightsService] Failed to read cache: $e');
@@ -79,10 +82,14 @@ class AiInsightsService {
   }
 
   /// Save report to local storage cache.
-  Future<void> saveReportToCache(String userId, AiInsightReport report) async {
+  Future<void> saveReportToCache(
+    String userId,
+    AiInsightReport report, {
+    String locale = 'en',
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey(userId), report.serialize());
+      await prefs.setString(_cacheKey(userId, locale), report.serialize());
     } catch (e) {
       debugPrint('[AiInsightsService] Failed to write cache: $e');
     }
@@ -105,7 +112,7 @@ class AiInsightsService {
 
     // 1. Check cache first unless forceRefresh is requested
     if (!forceRefresh) {
-      final cached = await getCachedReport(userId);
+      final cached = await getCachedReport(userId, locale: locale);
       if (cached != null) {
         final age = DateTime.now().difference(cached.generatedAt);
         if (age.inHours < 24) {
@@ -176,7 +183,7 @@ class AiInsightsService {
           reportJson,
           model: decoded['model']?.toString() ?? 'gemini-3.1-flash-lite',
         );
-        await saveReportToCache(userId, report);
+        await saveReportToCache(userId, report, locale: locale);
         return AiInsightFetchResult(report: report, quota: parsedQuota);
       }
 
@@ -188,7 +195,7 @@ class AiInsightsService {
               isLoaded: true,
             );
         return AiInsightFetchResult(
-          report: await getCachedReport(userId),
+          report: await getCachedReport(userId, locale: locale),
           quota: fallbackQuota,
           errorType: AiInsightErrorType.quotaExceeded,
           errorMessage:
@@ -199,14 +206,14 @@ class AiInsightsService {
       if (response.statusCode == 401) {
         if (forceRefresh) {
           return AiInsightFetchResult(
-            report: await getCachedReport(userId),
+            report: await getCachedReport(userId, locale: locale),
             errorType: AiInsightErrorType.authExpired,
             errorMessage: 'Authentication required. Please log in again.',
           );
         }
       } else if (forceRefresh) {
         return AiInsightFetchResult(
-          report: await getCachedReport(userId),
+          report: await getCachedReport(userId, locale: locale),
           quota: parsedQuota,
           errorType: AiInsightErrorType.server,
           errorMessage: decoded?['error']?.toString() ??
@@ -216,7 +223,7 @@ class AiInsightsService {
     } on TimeoutException {
       if (forceRefresh) {
         return AiInsightFetchResult(
-          report: await getCachedReport(userId),
+          report: await getCachedReport(userId, locale: locale),
           errorType: AiInsightErrorType.network,
           errorMessage: 'Network request timed out.',
         );
@@ -225,7 +232,7 @@ class AiInsightsService {
       debugPrint('[AiInsightsService] Remote Gemini call failed: $e');
       if (forceRefresh) {
         return AiInsightFetchResult(
-          report: await getCachedReport(userId),
+          report: await getCachedReport(userId, locale: locale),
           errorType: AiInsightErrorType.network,
           errorMessage: 'Network error. Please check your connection.',
         );
@@ -245,7 +252,7 @@ class AiInsightsService {
       locale: locale,
     );
 
-    await saveReportToCache(userId, localReport);
+    await saveReportToCache(userId, localReport, locale: locale);
     return AiInsightFetchResult(report: localReport);
   }
 

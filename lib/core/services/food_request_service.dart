@@ -107,7 +107,7 @@ class FoodRequestService {
     return FoodRequest.fromSupabase(response);
   }
 
-  /// Withdraws / deletes a pending food request.
+  /// Withdraws / deletes an unapproved food request.
   Future<void> withdrawRequest(String id) async {
     final user = _client.auth.currentUser;
     if (user == null) return;
@@ -117,7 +117,7 @@ class FoodRequestService {
         .delete()
         .eq('id', id)
         .eq('user_id', user.id)
-        .eq('status', 'pending');
+        .inFilter('status', ['pending', 'needs_revision', 'rejected']);
   }
 }
 

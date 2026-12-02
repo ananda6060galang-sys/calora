@@ -1,6 +1,6 @@
 export type UserRole = 'admin' | 'user';
 
-export type FoodRequestStatus = 'pending' | 'approved' | 'rejected';
+export type FoodRequestStatus = 'pending' | 'needs_revision' | 'approved' | 'rejected';
 
 export interface Profile {
   id: string;
@@ -69,6 +69,7 @@ export interface FoodRequest {
 
 export type ActivityType =
   | 'approved'
+  | 'needs_revision'
   | 'rejected'
   | 'submission'
   | 'foodAdded'
@@ -86,6 +87,7 @@ export interface DashboardStats {
   totalUsers: number;
   totalRequests: number;
   pendingRequests: number;
+  needsRevisionRequests: number;
   approvedRequests: number;
   rejectedRequests: number;
   totalFoods: number;

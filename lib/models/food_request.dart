@@ -3,7 +3,7 @@
 /// Field names and types are aligned with the final ERD `food_request`
 /// entity in Supabase.
 ///
-/// Status values are: `pending`, `approved`, `rejected`.
+/// Status values are: `pending`, `needs_revision`, `approved`, `rejected`.
 class FoodRequest {
   const FoodRequest({
     required this.id,
@@ -33,7 +33,7 @@ class FoodRequest {
   final double carbsG;
   final double fatG;
 
-  /// One of: `pending`, `approved`, `rejected`.
+  /// One of: `pending`, `needs_revision`, `approved`, `rejected`.
   final String status;
 
   final String? notes;

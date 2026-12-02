@@ -81,7 +81,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('2 of 3 free scans used today'), findsOneWidget);
+    expect(find.text('1 left'), findsOneWidget);
 
     await tester.pumpWidget(
       wrapApp(
@@ -94,7 +94,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('2 of 3 free scans used today'), findsNothing);
+    expect(find.text('1 left'), findsNothing);
   });
 
   testWidgets('2. ContextualPaywallSheet renders AI Scanner, AI Insights, and Feature prompts cleanly', (tester) async {

@@ -184,6 +184,7 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
         child: Align(
           alignment: Alignment.bottomCenter,
           child: GestureDetector(
+            excludeFromSemantics: true,
             behavior: HitTestBehavior.opaque,
             onTapUp: (details) {
               final target = _tabAtLocalX(details.localPosition.dx);
@@ -332,49 +333,63 @@ class _DraggablePillNavigationState extends State<DraggablePillNavigation>
       top: 0,
       width: width,
       height: _tabHeight,
-      child: IgnorePointer(
-        child: ClipRect(
-          child: OverflowBox(
-            alignment: Alignment.center,
-            minWidth: 0,
-            maxWidth: _activeWidth,
-            minHeight: _tabHeight,
-            maxHeight: _tabHeight,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.scale(
-                  scale: 1.0 + (0.02 * smoothCloseness),
-                  child: Icon(
-                    destination.icon,
-                    size: 20,
-                    color: itemColor,
-                  ),
-                ),
-                if (closeness > 0.08) ...[
-                  ClipRect(
-                    child: Align(
-                      widthFactor: smoothCloseness,
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Text(
-                          destination.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          softWrap: false,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: itemColor.withValues(alpha: smoothCloseness),
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0,
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: k == widget.currentIndex,
+        label: destination.label,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          _snapTo(k);
+        },
+        child: ExcludeSemantics(
+          child: IgnorePointer(
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.center,
+                minWidth: 0,
+                maxWidth: _activeWidth,
+                minHeight: _tabHeight,
+                maxHeight: _tabHeight,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Transform.scale(
+                      scale: 1.0 + (0.02 * smoothCloseness),
+                      child: Icon(
+                        destination.icon,
+                        size: 20,
+                        color: itemColor,
+                      ),
+                    ),
+                    if (closeness > 0.08) ...[
+                      Flexible(
+                        child: ClipRect(
+                          child: Align(
+                            widthFactor: smoothCloseness,
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: Text(
+                                destination.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                softWrap: false,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: itemColor.withValues(alpha: smoothCloseness),
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ],
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),

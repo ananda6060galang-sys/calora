@@ -4,7 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/services/ai_scanner_service.dart';
 import '../../../models/ai_quota.dart';
 import '../../../models/food.dart';
+import '../../../models/scan_history_item.dart';
 import '../../premium/providers/entitlement_provider.dart';
+import 'scan_history_provider.dart';
 
 final aiScannerServiceProvider = Provider<AiScannerService>(
   (ref) => AiScannerService(),
@@ -64,11 +66,17 @@ class AiScannerState {
 }
 
 class AiScannerNotifier extends StateNotifier<AiScannerState> {
-  AiScannerNotifier(this._service, this._onQuotaUpdated)
-      : super(const AiScannerState());
+  AiScannerNotifier(
+    this._service,
+    this._onQuotaUpdated, {
+    void Function(Food food, {String? imagePath, String? barcode})? onScanSucceeded,
+  })  : _onScanSucceeded = onScanSucceeded,
+        super(const AiScannerState());
 
   final AiScannerService _service;
   final void Function(FeatureQuota quota) _onQuotaUpdated;
+  final void Function(Food food, {String? imagePath, String? barcode})?
+      _onScanSucceeded;
 
   // ==========================================
   // [DEMO / MOCK MODE] - 0 Token Gemini
@@ -99,6 +107,10 @@ class AiScannerNotifier extends StateNotifier<AiScannerState> {
       ingredients: ['Nasi Putih', 'Telur Ayam', 'Daging Ayam', 'Kecap Manis', 'Bawang'],
       model: 'demo-local-mock (0 token)',
       errorType: AiScanErrorType.none,
+    );
+    _onScanSucceeded?.call(
+      state.recognizedFood!,
+      imagePath: file?.path,
     );
   }
 
@@ -132,6 +144,11 @@ class AiScannerNotifier extends StateNotifier<AiScannerState> {
         ingredients: result.ingredients,
         model: result.model,
         errorType: AiScanErrorType.none,
+      );
+      _onScanSucceeded?.call(
+        result.food!,
+        imagePath: file.path,
+        barcode: barcode,
       );
     } else if (result.errorType == AiScanErrorType.quotaExceeded) {
       state = state.copyWith(
@@ -237,5 +254,26 @@ final aiScannerProvider =
   (ref) => AiScannerNotifier(
     ref.watch(aiScannerServiceProvider),
     (quota) => ref.read(quotaProvider.notifier).applyServerQuota(quota),
+    onScanSucceeded: (food, {imagePath, barcode}) {
+      final portions = food.portionGrams ?? 100.0;
+      final serving = food.servingLabel.trim().isNotEmpty
+          ? food.servingLabel.trim()
+          : '1 serving (${portions.round()}g)';
+      ref.read(scanHistoryProvider.notifier).addScan(
+            id: food.id,
+            foodName: food.name,
+            calories: food.calories,
+            proteinG: food.proteinG,
+            carbsG: food.carbsG,
+            fatG: food.fatG,
+            scanType: ScanType.ai,
+            portionGrams: portions,
+            servingLabel: serving,
+            barcode: (barcode != null && barcode.trim().isNotEmpty)
+                ? barcode.trim()
+                : food.barcode,
+            imagePath: imagePath,
+          );
+    },
   ),
 );
